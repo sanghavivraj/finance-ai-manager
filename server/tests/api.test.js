@@ -4,9 +4,11 @@ import jwt from 'jsonwebtoken';
 
 // No real DB / Telegram connection in unit tests
 const query = vi.fn();
+// The login middleware checks the account's token_version on every request: answer that without using up the test's queued answers
+const poolQuery = (...a) => (/token_version FROM users/.test(a[0]) ? Promise.resolve({ rows: [{ token_version: 0 }] }) : query(...a));
 const client = { query: (...a) => query(...a), release: () => {} };
 vi.mock('../config/db.js', () => ({
-  pool: { query: (...a) => query(...a), connect: async () => client },
+  pool: { query: (...a) => poolQuery(...a), connect: async () => client },
   withTx: async (fn) => fn(client),
 }));
 vi.mock('../telegramBot.js', () => ({ default: { sendMessage: vi.fn() } }));

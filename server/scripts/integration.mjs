@@ -9,7 +9,8 @@ const { pool, withTx } = await import(`${S}/config/db.js`);
 const { ensureMonthSetup } = await import(`${S}/utils/monthRollover.js`);
 const goals = await import(`${S}/controllers/goal.controller.js`);
 const expenses = await import(`${S}/controllers/expense.controller.js`);
-await new Promise((r) => setTimeout(r, 1500)); // let migrations run
+const { runMigrations } = await import(`${S}/config/migrate.js`);
+await runMigrations();            // base tables + versioned migrations
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); };
