@@ -1,66 +1,32 @@
-import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState } from 'react';
+import { motion } from 'framer-motion';
 import api from '../services/api.js';
+import { useGoals, useRefreshMoney } from '../lib/queries.js';
 import { formatINR } from '../utils/currency.js';
-import { Target, PiggyBank, Plus, Sparkles, Calendar, Trash2, ArrowUpRight } from 'lucide-react';
+import { PiggyBank, Plus, Sparkles, Calendar, Trash2, ArrowUpRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import confetti from 'canvas-confetti';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import { NewGoalDialog, DepositDialog } from './goals/GoalDialogs.jsx';
+import CountUp from '../components/anim/CountUp.jsx';
+import GoalJar from '../components/anim/GoalJar.jsx';
 
 const goalIcons = ['💰', '🚗', '🏠', '✈️', '💻', '🎓', '💍', '🛡️'];
 
 export default function Goals() {
-  const [goals, setGoals] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const goalsQ = useGoals();
+  const refresh = useRefreshMoney();
+  const goals = goalsQ.data || [];
+  const loading = goalsQ.isLoading;
   const [showAddModal, setShowAddModal] = useState(false);
   const [depositGoalId, setDepositGoalId] = useState(null);
-  const [depositAmount, setDepositAmount] = useState('');
   const [goalToDelete, setGoalToDelete] = useState(null);
+  const [rainId, setRainId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   
-  const [form, setForm] = useState({
-    name: '',
-    target: '',
-    current: '',
-    deadline: '',
-    icon: '💰',
-  });
+  const loadGoals = () => refresh();
 
-  const loadGoals = async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const { data } = await api.get('/goals');
-      setGoals(data || []);
-    } catch (err) {
-      console.error(err);
-      if (!silent) setGoals([]);
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
-
-  useEffect(() => { 
-    loadGoals(false); 
-
-    // 1. Background Polling Interval (every 4 seconds)
-    const interval = setInterval(() => {
-      loadGoals(true);
-    }, 15000);
-
-    // 2. Window Focus Re-fetch (instant refresh when returning from Telegram/other apps)
-    const handleFocus = () => {
-      loadGoals(true);
-    };
-    window.addEventListener('focus', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, []);
-
-  const handleCreateGoal = async (e) => {
-    e.preventDefault();
+  const handleCreateGoal = async (form) => {
     try {
       await api.post('/goals', {
         ...form,
@@ -68,7 +34,6 @@ export default function Goals() {
         current: parseFloat(form.current || 0),
       });
       toast.success('🎉 Savings goal created!');
-      setForm({ name: '', target: '', current: '', deadline: '', icon: '💰' });
       setShowAddModal(false);
       loadGoals();
     } catch (err) {
@@ -76,15 +41,16 @@ export default function Goals() {
     }
   };
 
-  const handleDeposit = async (e) => {
-    e.preventDefault();
-    if (!depositGoalId || !depositAmount) return;
+  const handleDeposit = async (amount) => {
+    if (!depositGoalId || !amount) return;
     try {
-      await api.post(`/goals/${depositGoalId}/deposit`, { amount: parseFloat(depositAmount) });
+      await api.post(`/goals/${depositGoalId}/deposit`, { amount });
       confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
-      toast.success(`Deposited ${formatINR(parseFloat(depositAmount))} into goal!`);
+      toast.success(`Deposited ${formatINR(amount)} into goal!`);
+      const id = depositGoalId;
       setDepositGoalId(null);
-      setDepositAmount('');
+      setRainId(id);
+      setTimeout(() => setRainId(null), 2200);
       loadGoals();
     } catch (err) {
       toast.error('Deposit failed');
@@ -115,7 +81,7 @@ export default function Goals() {
   const overallProgress = totalTarget > 0 ? (totalSaved / totalTarget) * 100 : 0;
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-8 p-8">
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-8 p-4 sm:p-8">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -133,14 +99,14 @@ export default function Goals() {
       </div>
 
       {/* Summary Banner */}
-      <div className="glass-card p-8 bg-gradient-to-br from-emerald-500 to-teal-700 text-white shadow-xl">
+      <div className="glass-card p-5 sm:p-8 bg-gradient-to-br from-emerald-500 to-teal-700 text-white shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div>
             <div className="text-emerald-100 text-sm font-medium mb-1 flex items-center gap-2">
               <PiggyBank size={18} /> Total Wealth Saved Across Goals
             </div>
-            <div className="text-5xl font-extrabold tracking-tight">
-              {formatINR(totalSaved)}
+            <div className="text-4xl sm:text-5xl font-extrabold tracking-tight">
+              <CountUp value={totalSaved} />
               <span className="text-xl font-medium text-emerald-200 ml-3">/ {formatINR(totalTarget)} target</span>
             </div>
           </div>
@@ -188,7 +154,7 @@ export default function Goals() {
                 <div>
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
-                      <div className="text-3xl p-2 rounded-2xl bg-slate-100">{goal.icon || '🎯'}</div>
+                      <GoalJar icon={goal.icon || '🎯'} progress={goal.progress} rain={rainId === goal.id} done={isCompleted} />
                       <div>
                         <h3 className="font-bold text-slate-800 text-lg">{goal.name}</h3>
                         {goal.deadline && (
@@ -200,8 +166,8 @@ export default function Goals() {
                     </div>
                     <button
                       onClick={() => handleDeleteGoalClick(goal)}
-                      className="text-slate-400 hover:text-red-600 transition-colors p-1"
-                      title="Delete Goal"
+                      className="text-slate-400 hover:text-red-600 transition-colors p-2.5 -m-1 rounded-lg"
+                      title="Delete Goal" aria-label={`Delete goal ${goal.name}`}
                     >
                       <Trash2 size={18} />
                     </button>
@@ -209,7 +175,7 @@ export default function Goals() {
 
                   <div className="space-y-1 mb-4">
                     <div className="text-2xl font-bold text-slate-800">
-                      {formatINR(goal.current)}
+                      <CountUp value={parseFloat(goal.current)} />
                       <span className="text-sm font-normal text-slate-400 ml-2">/ {formatINR(goal.target)}</span>
                     </div>
                     <div className="flex justify-between text-xs font-semibold text-slate-500">
@@ -253,134 +219,8 @@ export default function Goals() {
         </div>
       )}
 
-      {/* Add Goal Modal */}
-      <AnimatePresence>
-        {showAddModal && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <motion.form
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              onSubmit={handleCreateGoal}
-              className="glass-card p-6 w-full max-w-md space-y-4 bg-white shadow-2xl border-2 border-emerald-100"
-            >
-              <h3 className="text-xl font-bold text-slate-800">Create New Savings Goal</h3>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Goal Icon</label>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {goalIcons.map(icon => (
-                    <button
-                      key={icon}
-                      type="button"
-                      onClick={() => setForm({ ...form, icon })}
-                      className={`text-2xl p-2 rounded-xl border ${
-                        form.icon === icon ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'
-                      }`}
-                    >
-                      {icon}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Goal Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Emergency Fund"
-                  className="input-premium"
-                  value={form.name}
-                  onChange={e => setForm({ ...form, name: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Target Amount (₹)</label>
-                <input
-                  type="number"
-                  placeholder="50000"
-                  className="input-premium"
-                  value={form.target}
-                  onChange={e => setForm({ ...form, target: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Initial Saved (₹)</label>
-                <input
-                  type="number"
-                  placeholder="0"
-                  className="input-premium"
-                  value={form.current}
-                  onChange={e => setForm({ ...form, current: e.target.value })}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Target Deadline</label>
-                <input
-                  type="date"
-                  className="input-premium"
-                  value={form.deadline}
-                  onChange={e => setForm({ ...form, deadline: e.target.value })}
-                />
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <button type="submit" className="premium-btn flex-1 py-3">Create Goal</button>
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="btn-secondary flex-1 py-3"
-                >
-                  Cancel
-                </button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Deposit Modal */}
-      <AnimatePresence>
-        {depositGoalId && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <motion.form
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              onSubmit={handleDeposit}
-              className="glass-card p-6 w-full max-w-sm space-y-4 bg-white shadow-2xl border-2 border-emerald-100"
-            >
-              <h3 className="text-xl font-bold text-slate-800">Deposit Savings</h3>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Amount to Deposit (₹)</label>
-                <input
-                  type="number"
-                  placeholder="5000"
-                  className="input-premium"
-                  value={depositAmount}
-                  onChange={e => setDepositAmount(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button type="submit" className="premium-btn flex-1 py-3">Confirm Deposit</button>
-                <button
-                  type="button"
-                  onClick={() => setDepositGoalId(null)}
-                  className="btn-secondary flex-1 py-3"
-                >
-                  Cancel
-                </button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+      <NewGoalDialog open={showAddModal} onClose={() => setShowAddModal(false)} onSubmit={handleCreateGoal} icons={goalIcons} />
+      <DepositDialog goal={goals.find((g) => g.id === depositGoalId) || null} onClose={() => setDepositGoalId(null)} onSubmit={handleDeposit} />
 
       {/* Custom UI Confirmation Modal for Goal Deletion */}
       <ConfirmModal

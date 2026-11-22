@@ -1,54 +1,23 @@
-import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState } from 'react';
+import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import api from '../services/api.js';
-import { TrendingUp, Plus, Calendar, IndianRupee, Sparkles, Edit2, Trash2 } from 'lucide-react';
+import { useIncomes, useRefreshMoney } from '../lib/queries.js';
+import { TrendingUp, Plus, Sparkles, Edit2, Trash2 } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import EntryModal from '../components/entry/EntryModal.jsx';
+import IncomeEntryForm from '../components/IncomeEntryForm.jsx';
 
-export default function Income() {
-  const [incomes, setIncomes] = useState([]);
+export default function Income({ embedded = false }) {
+  const { data: incomes = [] } = useIncomes();
+  const refresh = useRefreshMoney();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [incomeToDelete, setIncomeToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [form, setForm] = useState({ 
-    source: '', 
-    amount: '', 
-    date: new Date().toISOString().split('T')[0],
-    is_salary: false 
-  });
-  const [loading, setLoading] = useState(false);
-
-  const loadIncomes = async () => {
-    try {
-      const response = await api.get('/incomes');
-      setIncomes(response.data);
-    } catch (err) {
-      console.error('Failed to load incomes:', err);
-    }
-  };
-
-  useEffect(() => { 
-    loadIncomes(); 
-
-    // 1. Background Polling Interval (every 4 seconds)
-    const interval = setInterval(() => {
-      loadIncomes();
-    }, 15000);
-
-    // 2. Window Focus Re-fetch
-    const handleFocus = () => {
-      loadIncomes();
-    };
-    window.addEventListener('focus', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, []);
+  const loadIncomes = () => refresh();
 
   const triggerCelebration = (amount) => {
     confetti({
@@ -79,14 +48,7 @@ export default function Income() {
 
   const handleEdit = (income) => {
     setEditingId(income.id);
-    setForm({
-      source: income.source,
-      amount: income.amount.toString(),
-      date: new Date(income.date).toISOString().split('T')[0],
-      is_salary: income.is_salary || false
-    });
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDeleteClick = (income) => {
@@ -108,56 +70,9 @@ export default function Income() {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    
-    try {
-      const amount = parseFloat(form.amount);
-      
-      if (editingId) {
-        // Update existing
-        await api.put(`/incomes/${editingId}`, form);
-        toast.success('Income updated successfully!');
-        setEditingId(null);
-      } else {
-        // Create new
-        await api.post('/incomes', form);
-      
-        // 🎉 TRIGGER CELEBRATION
-        triggerCelebration(amount);
-
-        toast.success(`🎉 ${formatINR(amount)} added successfully!`, {
-          duration: 3000,
-          icon: '💰',
-        });
-      }
-      
-      setForm({ 
-        source: '', 
-        amount: '', 
-        date: new Date().toISOString().split('T')[0],
-        is_salary: false 
-      });
-      setShowForm(false);
-      loadIncomes();
-    } catch (err) {
-      console.error(err);
-      toast.error(editingId ? 'Failed to update income' : 'Failed to add income');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleCancel = () => {
     setEditingId(null);
     setShowForm(false);
-    setForm({ 
-      source: '', 
-      amount: '', 
-      date: new Date().toISOString().split('T')[0],
-      is_salary: false 
-    });
   };
 
   const totalIncome = incomes.reduce((sum, inc) => sum + parseFloat(inc.amount), 0);
@@ -166,13 +81,13 @@ export default function Income() {
     <motion.div 
       initial={{ opacity: 0, y: 20 }} 
       animate={{ opacity: 1, y: 0 }} 
-      className="space-y-8 p-8"
+      className={embedded ? 'space-y-8' : 'space-y-8 p-4 sm:p-8'}
     >
       {/* Hero Section */}
       <motion.div 
         initial={{ scale: 0.95 }}
         animate={{ scale: 1 }}
-        className="glass-card p-8 bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-2xl"
+        className="glass-card p-5 sm:p-8 bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -215,99 +130,14 @@ export default function Income() {
         {editingId ? 'Edit Income' : 'Add Income'}
       </motion.button>
 
-      {/* Income Form */}
-      <AnimatePresence>
-        {showForm && (
-          <motion.form
-            initial={{ height: 0, opacity: 0, y: -20 }}
-            animate={{ height: 'auto', opacity: 1, y: 0 }}
-            exit={{ height: 0, opacity: 0, y: -20 }}
-            onSubmit={handleSubmit}
-            className="glass-card p-6 space-y-4 overflow-hidden border-2 border-primary-200"
-          >
-            <h3 className="text-xl font-bold text-slate-800 mb-4 flex items-center gap-2">
-              {editingId ? <Edit2 className="text-primary-600" size={20} /> : <Sparkles className="text-primary-600" size={20} />}
-              {editingId ? 'Edit Income' : 'Add New Income'}
-            </h3>
-            
-            <div>
-              <label htmlFor="income-source" className="block text-sm font-medium text-slate-700 mb-2">Source</label>
-              <input
-                id="income-source"
-                type="text"
-                placeholder="e.g., Monthly Salary, Freelance"
-                className="input-premium"
-                value={form.source}
-                onChange={(e) => setForm({...form, source: e.target.value})}
-                required
-              />
-            </div>
-
-            <div>
-              <label htmlFor="income-amount" className="block text-sm font-medium text-slate-700 mb-2">Amount</label>
-              <div className="relative">
-                <IndianRupee className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-                <input
-                  id="income-amount"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  placeholder="0"
-                  className="input-premium pl-12"
-                  value={form.amount}
-                  onChange={(e) => setForm({...form, amount: e.target.value})}
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="income-date" className="block text-sm font-medium text-slate-700 mb-2">Date</label>
-              <div className="relative">
-                <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-                <input
-                  id="income-date"
-                  type="date"
-                  className="input-premium pl-12"
-                  value={form.date}
-                  onChange={(e) => setForm({...form, date: e.target.value})}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="is_salary"
-                checked={form.is_salary}
-                onChange={(e) => setForm({...form, is_salary: e.target.checked})}
-                className="w-4 h-4 text-primary-600 border-slate-300 rounded"
-              />
-              <label htmlFor="is_salary" className="text-sm text-slate-700">
-                This is my monthly salary
-              </label>
-            </div>
-
-            <div className="flex gap-3">
-              <button 
-                type="submit" 
-                className="premium-btn flex-1 py-3"
-                disabled={loading}
-              >
-                {loading ? 'Saving...' : editingId ? '💾 Update Income' : '🎉 Add Income'}
-              </button>
-              <button 
-                type="button"
-                onClick={handleCancel}
-                className="btn-secondary flex-1 py-3"
-              >
-                Cancel
-              </button>
-            </div>
-          </motion.form>
-        )}
-      </AnimatePresence>
+      {/* Add / Edit Income dialog */}
+      <EntryModal open={showForm} onClose={handleCancel} labelledBy="inc-title">
+        <IncomeEntryForm
+          editing={editingId ? incomes.find((i) => i.id === editingId) : null}
+          onClose={handleCancel}
+          onDone={({ created, amount }) => { if (created) triggerCelebration(amount); handleCancel(); loadIncomes(); }}
+        />
+      </EntryModal>
 
       {/* Income List */}
       <div className="space-y-3">

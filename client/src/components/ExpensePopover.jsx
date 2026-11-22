@@ -1,23 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import api from '../services/api.js';
 import { formatINR } from '../utils/currency.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// This month's individual expenses (used by the little "what did I spend on?" box in both charts).
-export function useMonthExpenses(refreshKey) {
-  const [expenses, setExpenses] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    api.get('/expenses', { params: { limit: 2000 } }).then((r) => {
-      if (!alive) return;
-      const now = new Date(), y = now.getFullYear(), m = now.getMonth();
-      setExpenses((r.data || []).filter((e) => { const d = new Date(e.date); return d.getFullYear() === y && d.getMonth() === m; }));
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [refreshKey]);
-  return expenses;
-}
+// This month's individual expenses come from the shared cache (lib/queries.js)
+export { useMonthExpenses } from '../lib/queries.js';
 
 // Which category's box is open, and where it was clicked (as a fraction of the chart so it survives resizes).
 export function useExpenseBox(wrapRef) {

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
+import { useSummary, useHealth } from '../lib/queries.js';
 import { TrendingDown, PiggyBank, Sparkles, Heart, MessageSquare } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 import { DonutChart } from '../components/Charts.jsx';
@@ -14,72 +15,16 @@ import AskYourMoney from '../components/AskYourMoney.jsx';
 import OnboardingChecklist from '../components/OnboardingChecklist.jsx';
 
 export default function Dashboard() {
-  const [d, setD] = useState(null);
-  const [health, setHealth] = useState(null);
-  const [sankeyData, setSankeyData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const summaryQ = useSummary();
+  const healthQ = useHealth();
+  const d = summaryQ.data || null;
+  const health = healthQ.data || null;
+  const loading = summaryQ.isLoading;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerData, setDrawerData] = useState({ title: '', merchants: [], loading: false });
   const [askAIOpen, setAskAIOpen] = useState(false);
   const [chartMode, setChartModeState] = useState(() => { try { return localStorage.getItem('chartMode') === 'pump' ? 'pump' : 'flow'; } catch { return 'flow'; } });
   const setChartMode = (m) => { setChartModeState(m); try { localStorage.setItem('chartMode', m); } catch { /* ignore */ } };
-
-  const load = async (silent = false) => {
-    try {
-      const [summaryRes, healthRes] = await Promise.all([
-        api.get('/dashboard/summary'),
-        api.get('/dashboard/health'),
-      ]);
-      
-      setD(summaryRes.data);
-      setHealth(healthRes.data);
-      
-      const income = parseFloat(summaryRes.data.income || 0);
-      const spending = summaryRes.data.spending || [];
-      
-      const sources = [{ name: 'Income', value: income }];
-      const targets = spending.map(s => ({
-        name: s.category_name,
-        value: parseFloat(s.spent || 0),
-      }));
-      
-      const flows = spending.map(s => ({
-        source: 'Income',
-        target: s.category_name,
-        value: parseFloat(s.spent || 0),
-      }));
-      
-      setSankeyData({
-        total: income,
-        sources,
-        targets,
-        flows,
-      });
-      
-      if (!silent) setLoading(false);
-    } catch (err) {
-      console.error(err);
-      if (!silent) setLoading(false);
-    }
-  };
-
-  useEffect(() => { 
-    load(false); 
-
-    const interval = setInterval(() => {
-      load(true);
-    }, 15000);
-
-    const handleFocus = () => {
-      load(true);
-    };
-    window.addEventListener('focus', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, []);
 
   const handleSliceClick = async (category) => {
     if (!category || !category.id) return;
@@ -199,7 +144,7 @@ export default function Dashboard() {
       </div>
 
       {/* Row 2: Money Flow Sankey (Hero Flow Visualizer) */}
-      {sankeyData && (
+      {d && (
         <div className="glass-card p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>

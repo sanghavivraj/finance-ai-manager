@@ -15,7 +15,7 @@ export default function FlowChart({ income = 0, left = 0, spentTotal = 0, spendi
   const wrapRef = useRef(null);
   const [hover, setHover] = useState(null);
   const box = useExpenseBox(wrapRef);
-  const expenses = useMonthExpenses(refreshKey);
+  const expenses = useMonthExpenses();
 
   const cats = useMemo(() => {
     const budgetBy = new Map(budgets.map((b) => [b.category_id, parseFloat(b.amount || 0)]));

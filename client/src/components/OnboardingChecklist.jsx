@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom';
 import { PiggyBank, Receipt, Wallet, Send } from 'lucide-react';
 
 const steps = [
-  { to: '/income', icon: PiggyBank, title: 'Add your income', text: 'Your monthly salary or other income. Everything else is calculated from this.' },
-  { to: '/expenses', icon: Receipt, title: 'Log your first expense', text: 'Add one by hand, or just text it to the Telegram bot (e.g. "230 food").' },
+  { to: '/transactions?tab=income', icon: PiggyBank, title: 'Add your income', text: 'Your monthly salary or other income. Everything else is calculated from this.' },
+  { to: '/transactions?tab=expenses', icon: Receipt, title: 'Log your first expense', text: 'Add one by hand, or just text it to the Telegram bot (e.g. "230 food").' },
   { to: '/budgets', icon: Wallet, title: 'Generate your budget', text: 'Once income is in, the AI suggests a budget for each category.' },
   { to: '/categories', icon: Send, title: 'Link Telegram (optional)', text: 'Create a link code in Settings, then send /link CODE to the bot.' },
 ];

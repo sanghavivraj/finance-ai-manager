@@ -1,28 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
 import { Sparkles, ArrowUpRight, CheckCircle, RefreshCw } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 
 export default function ProactiveInsights() {
-  const [insights, setInsights] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  const loadInsights = async () => {
-    setLoading(true);
-    try {
-      const response = await api.get('/ai/proactive-insights');
-      setInsights(response.data);
-    } catch (err) {
-      console.error('Error loading insights:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadInsights();
-  }, []);
+  const q = useQuery({ queryKey: ['ai', 'proactive'], queryFn: () => api.get('/ai/proactive-insights').then((r) => r.data), staleTime: 5 * 60 * 1000 });
+  const insights = q.data ?? null;
+  const loading = q.isLoading || q.isFetching && !q.data;
+  const loadInsights = () => q.refetch();
 
   if (loading) {
     return (

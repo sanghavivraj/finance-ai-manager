@@ -4,6 +4,7 @@ import api from '../services/api.js';
 import { Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { categoryIcons } from '../utils/categories.js';
+import AccountSettings from '../components/AccountSettings.jsx';
 
 function TelegramLink() {
   const [code, setCode] = useState(null);
@@ -61,7 +62,7 @@ export default function CategorySettings() {
     <motion.div 
       initial={{ opacity: 0, y: 20 }} 
       animate={{ opacity: 1, y: 0 }} 
-      className="space-y-6 p-8"
+      className="space-y-6 p-4 sm:p-8"
     >
       <div>
         <h1 className="text-3xl font-bold text-slate-800">Category Settings</h1>
@@ -101,6 +102,7 @@ export default function CategorySettings() {
         </div>
       )}
       <TelegramLink />
+      <AccountSettings />
     </motion.div>
   );
 }

@@ -2,17 +2,7 @@ import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { compressImage } from '../utils/imageCompressor.js';
 import api from '../services/api.js';
-import {
-  UploadCloud,
-  FileCheck,
-  Sparkles,
-  Loader2,
-  X,
-  Camera,
-  CheckCircle2,
-  AlertCircle,
-  Zap,
-} from 'lucide-react';
+import { UploadCloud, Sparkles, Loader2, X, Camera, CheckCircle2, AlertCircle, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function ReceiptUploader({ onParsed, onCancel }) {

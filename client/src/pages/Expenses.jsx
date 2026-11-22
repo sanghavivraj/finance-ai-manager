@@ -1,58 +1,31 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../services/api.js';
+import { useExpenses, useCategories, useRefreshMoney } from '../lib/queries.js';
 import ExpenseForm from '../components/ExpenseForm.jsx';
-import { Trash2, Edit2, Plus, Search, Receipt, X, Calendar, Tag, Filter, SlidersHorizontal } from 'lucide-react';
+import EntryModal from '../components/entry/EntryModal.jsx';
+import CountUp from '../components/anim/CountUp.jsx';
+import { Trash2, Edit2, Plus, Search, Receipt, X, Calendar, SlidersHorizontal } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 
-export default function Expenses() {
-  const [list, setList] = useState([]);
-  const [categories, setCategories] = useState([]);
+export default function Expenses({ embedded = false }) {
+  const expQ = useExpenses();
+  const catQ = useCategories();
+  const refresh = useRefreshMoney();
+  const list = expQ.data || [];
+  const categories = catQ.data || [];
+  const loading = expQ.isLoading || catQ.isLoading;
   const [editingExpense, setEditingExpense] = useState(null);
   const [expenseToDelete, setExpenseToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
 
   // Search and Category Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
-  const load = (silent = false) => {
-    if (!silent) setLoading(true);
-    Promise.all([api.get('/expenses'), api.get('/categories')])
-      .then(([expRes, catRes]) => {
-        setList(expRes.data);
-        setCategories(catRes.data);
-        if (!silent) setLoading(false);
-      })
-      .catch((err) => {
-        console.error('Error loading expenses:', err);
-        if (!silent) setLoading(false);
-      });
-  };
-
-  useEffect(() => {
-    // Initial load
-    load(false);
-
-    // 1. Background Polling Interval (every 4 seconds)
-    const interval = setInterval(() => {
-      load(true);
-    }, 15000);
-
-    // 2. Window Focus Re-fetch (instant refresh when returning from Telegram/other apps)
-    const handleFocus = () => {
-      load(true);
-    };
-    window.addEventListener('focus', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, []);
+  const load = () => refresh();          // after any change: refresh the shared data (every screen updates)
 
   const handleDeleteClick = (expense, e) => {
     e?.stopPropagation();
@@ -171,10 +144,11 @@ export default function Expenses() {
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="space-y-6 p-6 sm:p-8 max-w-7xl mx-auto"
+      className={embedded ? 'space-y-6' : 'space-y-6 p-6 sm:p-8 max-w-7xl mx-auto'}
     >
       {/* 1. Header & Primary Action Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {!embedded ? (
         <div>
           <div className="flex items-center gap-2 text-primary-600 font-bold text-xs tracking-wider uppercase">
             <Receipt size={16} />
@@ -187,7 +161,7 @@ export default function Expenses() {
             Track, filter, and inspect your itemized transactions.
           </p>
         </div>
-
+        ) : <span />}
         <button
           onClick={() => {
             setEditingExpense(null);
@@ -232,18 +206,18 @@ export default function Expenses() {
             <span>•</span>
             {isTransferCategory(selectedCategory) ? (
               <span>
-                Asset Allocation: <strong className="text-emerald-600 font-bold">+₹{totalAssetTransfers.toLocaleString('en-IN')}</strong>
+                Asset Allocation: <strong className="text-emerald-600 font-bold">+<CountUp value={totalAssetTransfers} /></strong>
               </span>
             ) : (
               <>
                 <span>
-                  Living Outflow: <strong className="text-red-600 font-bold">-₹{totalLivingOutflow.toLocaleString('en-IN')}</strong>
+                  Living Outflow: <strong className="text-red-600 font-bold">-<CountUp value={totalLivingOutflow} /></strong>
                 </span>
                 {totalAssetTransfers > 0 && (
                   <>
                     <span>•</span>
                     <span>
-                      Vault Transfer: <strong className="text-emerald-600 font-bold">+₹{totalAssetTransfers.toLocaleString('en-IN')}</strong>
+                      Vault Transfer: <strong className="text-emerald-600 font-bold">+<CountUp value={totalAssetTransfers} /></strong>
                     </span>
                   </>
                 )}
@@ -267,7 +241,7 @@ export default function Expenses() {
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-xl font-medium whitespace-nowrap transition-all duration-150 text-xs ${
+                className={`px-3.5 py-2.5 rounded-xl font-medium whitespace-nowrap transition-all duration-150 text-xs ${
                   isSelected
                     ? 'bg-slate-900 text-white font-semibold shadow-sm'
                     : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 bg-transparent'
@@ -300,7 +274,8 @@ export default function Expenses() {
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {filteredExpenses.map((e) => {
+            <AnimatePresence initial>
+            {filteredExpenses.map((e, idx) => {
               const formattedDate = new Date(e.date).toLocaleDateString('en-IN', {
                 month: 'short',
                 day: 'numeric',
@@ -310,17 +285,22 @@ export default function Expenses() {
               const isAsset = isTransferCategory(e.category_name);
 
               return (
-                <div
+                <motion.div
                   key={e.id}
+                  layout
+                  initial={{ opacity: 0, x: -16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 48, height: 0 }}
+                  transition={{ duration: 0.28, delay: Math.min(idx, 12) * 0.035 }}
                   className="group p-4 sm:px-6 flex items-center justify-between hover:bg-slate-50/80 transition-colors"
                 >
                   {/* Left: Icon & Merchant / Category Info */}
                   <div className="flex items-center gap-4 min-w-0">
-                    <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xl shrink-0 border ${
+                    <motion.div whileHover={{ scale: 1.15, rotate: -8 }} whileTap={{ scale: 0.9 }} transition={{ type: 'spring', stiffness: 400, damping: 12 }} className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xl shrink-0 border ${
                       isAsset ? 'bg-emerald-50 border-emerald-200/60' : 'bg-slate-100 border-slate-200/60'
                     }`}>
                       {e.icon || (isAsset ? '💰' : '🛍️')}
-                    </div>
+                    </motion.div>
 
                     <div className="min-w-0">
                       <div className="font-bold text-slate-800 text-sm truncate flex items-center gap-2">
@@ -390,42 +370,23 @@ export default function Expenses() {
                       </button>
                     </div>
                   </div>
-                </div>
+                </motion.div>
               );
             })}
+            </AnimatePresence>
           </div>
         )}
       </div>
 
-      {/* 4. Smooth Add / Edit Expense Popup Modal */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              transition={{ duration: 0.2 }}
-              className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200"
-            >
-              <div className="p-6">
-                <ExpenseForm
-                  onAdded={handleFormComplete}
-                  editingExpense={editingExpense}
-                  onEditComplete={handleFormComplete}
-                />
-              </div>
-
-              <button
-                onClick={handleCloseModal}
-                className="absolute top-6 right-6 p-2 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
-              >
-                <X size={20} />
-              </button>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* 4. Add / Edit Expense dialog */}
+      <EntryModal open={isModalOpen} onClose={handleCloseModal} labelledBy="exp-title">
+        <ExpenseForm
+          onAdded={handleFormComplete}
+          editingExpense={editingExpense}
+          onEditComplete={handleFormComplete}
+          onClose={handleCloseModal}
+        />
+      </EntryModal>
 
       {/* 5. Custom UI Confirmation Modal for Expense Deletion */}
       <ConfirmModal

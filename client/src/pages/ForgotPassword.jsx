@@ -117,9 +117,9 @@ export default function ForgotPassword() {
         {step === 1 && (
           <form onSubmit={handleRequestCode} className="space-y-4">
             <div>
-              <label className="text-sm font-medium text-slate-700 mb-1 block">Account Email</label>
+              <label htmlFor="fp-email" className="text-sm font-medium text-slate-700 mb-1 block">Account Email</label>
               <div className="relative">
-                <input
+                <input id="fp-email"
                   className="input-premium pl-10"
                   type="email"
                   placeholder="your@email.com"
@@ -145,9 +145,9 @@ export default function ForgotPassword() {
         {step === 2 && !success && (
           <form onSubmit={handleResetPassword} className="space-y-4">
             <div>
-              <label className="text-sm font-medium text-slate-700 mb-1 block">6-Digit Verification Code</label>
+              <label htmlFor="fp-code" className="text-sm font-medium text-slate-700 mb-1 block">6-Digit Verification Code</label>
               <div className="relative">
-                <input
+                <input id="fp-code"
                   className="input-premium pl-10 font-mono text-center tracking-[0.3em] font-bold text-lg"
                   type="text"
                   maxLength={6}
@@ -161,9 +161,9 @@ export default function ForgotPassword() {
             </div>
 
             <div>
-              <label className="text-sm font-medium text-slate-700 mb-1 block">New Password</label>
+              <label htmlFor="fp-newpass" className="text-sm font-medium text-slate-700 mb-1 block">New Password</label>
               <div className="relative">
-                <input
+                <input id="fp-newpass"
                   className="input-premium pr-10"
                   type={showPassword ? 'text' : 'password'}
                   placeholder="••••••••"

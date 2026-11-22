@@ -64,10 +64,11 @@ export default function Register() {
         {/* Form */}
         <form onSubmit={submit} className="space-y-4">
           <div>
-            <label className="text-sm font-medium text-slate-700 mb-1 block">Full Name</label>
+            <label htmlFor="reg-name" className="text-sm font-medium text-slate-700 mb-1 block">Full Name</label>
             <input
+              id="reg-name" autoComplete="name"
               className="input-premium"
-              placeholder="Vraj Sanghavi"
+              placeholder="Your name"
               value={f.name}
               onChange={e => setF({ ...f, name: e.target.value })}
               required
@@ -75,8 +76,9 @@ export default function Register() {
           </div>
 
           <div>
-            <label className="text-sm font-medium text-slate-700 mb-1 block">Email</label>
+            <label htmlFor="reg-email" className="text-sm font-medium text-slate-700 mb-1 block">Email</label>
             <input
+              id="reg-email" autoComplete="email"
               className="input-premium"
               type="email"
               placeholder="your@email.com"
@@ -87,9 +89,10 @@ export default function Register() {
           </div>
 
           <div>
-            <label className="text-sm font-medium text-slate-700 mb-1 block">Password</label>
+            <label htmlFor="reg-password" className="text-sm font-medium text-slate-700 mb-1 block">Password</label>
             <div className="relative">
               <input
+                id="reg-password" autoComplete="new-password" maxLength={128}
                 className="input-premium pr-10"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
@@ -102,7 +105,7 @@ export default function Register() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition"
-                tabIndex="-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>

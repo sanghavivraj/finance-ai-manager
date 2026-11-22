@@ -1,28 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
-import { RefreshCw, TrendingUp, TrendingDown, Sparkles, ArrowUpRight, ArrowDownRight, Scale } from 'lucide-react';
+import { RefreshCw, Sparkles, ArrowUpRight, ArrowDownRight, Scale } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 
 export default function WhatChanged() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  const loadChanges = async () => {
-    setLoading(true);
-    try {
-      const res = await api.get('/ai/what-changed');
-      setData(res.data);
-    } catch (err) {
-      console.error('Error loading changes:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadChanges();
-  }, []);
+  const q = useQuery({ queryKey: ['ai', 'changed'], queryFn: () => api.get('/ai/what-changed').then((r) => r.data), staleTime: 5 * 60 * 1000 });
+  const data = q.data ?? null;
+  const loading = q.isLoading || q.isFetching && !q.data;
+  const loadChanges = () => q.refetch();
 
   if (loading) {
     return (
@@ -79,7 +65,6 @@ export default function WhatChanged() {
         <div className="space-y-3">
           {spendingChanges.map((sc, i) => {
             const isAsset = sc.isAsset || ['savings', 'investments'].includes((sc.category || '').toLowerCase());
-            const isPositive = isAsset ? sc.changePercentage >= 0 : sc.changePercentage <= 0;
 
             return (
               <motion.div

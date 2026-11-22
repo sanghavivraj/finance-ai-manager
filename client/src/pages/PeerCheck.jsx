@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
 import {
@@ -95,6 +96,22 @@ export default function PeerCheck() {
   }
 
   const { activeTier, availableTiers, alignmentScore, comparisons, insights, effectiveMonthlyIncome } = data || {};
+
+  if (data && data.hasData === false) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto my-10">
+        <div className="glass-card p-8 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-primary-50 text-primary-600 flex items-center justify-center mx-auto"><Users size={26} /></div>
+          <h1 className="text-2xl font-extrabold text-slate-900">Peer Check</h1>
+          <p className="text-slate-600">{data.message}</p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            {!data.incomeKnown && <Link to="/transactions?tab=income" className="premium-btn px-5 py-2.5 text-sm">Add income</Link>}
+            <Link to="/transactions?tab=expenses" className="btn-secondary px-5 py-2.5 text-sm">Add an expense</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 space-y-8 max-w-5xl mx-auto">

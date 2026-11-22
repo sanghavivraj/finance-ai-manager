@@ -22,7 +22,7 @@ export default function PumpChart({ income = 0, left = 0, spentTotal = 0, spendi
   const wrapRef = useRef(null);
   const [hover, setHover] = useState(null);
   const box = useExpenseBox(wrapRef);
-  const expenses = useMonthExpenses(refreshKey);
+  const expenses = useMonthExpenses();
 
   const now = new Date();
   const day = now.getDate();

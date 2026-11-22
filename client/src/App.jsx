@@ -8,8 +8,7 @@ import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const Budgets = lazy(() => import('./pages/Budgets.jsx'));
-const Expenses = lazy(() => import('./pages/Expenses.jsx'));
-const Income = lazy(() => import('./pages/Income.jsx'));
+const Transactions = lazy(() => import('./pages/Transactions.jsx'));
 const Reports = lazy(() => import('./pages/Reports.jsx'));
 const CategorySettings = lazy(() => import('./pages/CategorySettings.jsx'));
 const Goals = lazy(() => import('./pages/Goals.jsx'));
@@ -35,8 +34,9 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/budgets" element={<Budgets />} />
-        <Route path="/expenses" element={<Expenses />} />
-        <Route path="/income" element={<Income />} />
+        <Route path="/transactions" element={<Transactions />} />
+        <Route path="/expenses" element={<Navigate to="/transactions?tab=expenses" replace />} />
+        <Route path="/income" element={<Navigate to="/transactions?tab=income" replace />} />
         <Route path="/goals" element={<Goals />} />
         <Route path="/financial-dna" element={<FinancialDNA />} />
         <Route path="/peer-check" element={<PeerCheck />} />

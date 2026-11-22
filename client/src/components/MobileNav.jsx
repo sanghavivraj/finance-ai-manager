@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Wallet, Receipt, PiggyBank, MoreHorizontal, Target, Dna, Users, BarChart3, Settings, LogOut, X } from 'lucide-react';
+import { LayoutDashboard, Wallet, Receipt, MoreHorizontal, Target, Dna, Users, BarChart3, Settings, LogOut, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 
 const items = [
   { to: '/', icon: LayoutDashboard, label: 'Home' },
   { to: '/budgets', icon: Wallet, label: 'Budgets' },
-  { to: '/expenses', icon: Receipt, label: 'Expenses' },
-  { to: '/income', icon: PiggyBank, label: 'Income' },
+  { to: '/transactions', icon: Receipt, label: 'Money' },
+  { to: '/goals', icon: Target, label: 'Savings' },
 ];
 
 const moreItems = [
-  { to: '/goals', icon: Target, label: 'Savings Vault' },
   { to: '/financial-dna', icon: Dna, label: 'Financial DNA' },
   { to: '/peer-check', icon: Users, label: 'Peer Check' },
   { to: '/reports', icon: BarChart3, label: 'Reports' },

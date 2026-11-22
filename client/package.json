@@ -8,9 +8,11 @@
     "test": "vitest run",
     "lint": "eslint src --ext .js,.jsx",
     "preview": "vite preview",
-    "gen:dark": "node scripts/gen-dark.mjs"
+    "gen:dark": "node scripts/gen-dark.mjs",
+    "test:e2e": "node e2e/ui.mjs"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.2",
     "axios": "^1.7.2",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
@@ -30,6 +32,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^4.6.2",
     "postcss": "^8.4.38",
+    "puppeteer-core": "^25.18.1",
     "tailwindcss": "^3.4.4",
     "vite": "^5.3.1",
     "vitest": "^2.1.9"

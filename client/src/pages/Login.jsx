@@ -63,8 +63,9 @@ export default function Login() {
         {/* Form */}
         <form onSubmit={submit} className="space-y-4">
           <div>
-            <label className="text-sm font-medium text-slate-700 mb-1 block">Email</label>
+            <label htmlFor="login-email" className="text-sm font-medium text-slate-700 mb-1 block">Email</label>
             <input
+              id="login-email" autoComplete="email"
               className="input-premium"
               type="email"
               placeholder="your@email.com"
@@ -76,13 +77,14 @@ export default function Login() {
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-sm font-medium text-slate-700">Password</label>
+              <label htmlFor="login-password" className="text-sm font-medium text-slate-700">Password</label>
               <Link to="/forgot-password" className="text-xs font-semibold text-primary-600 hover:text-primary-700 transition">
                 Forgot Password?
               </Link>
             </div>
             <div className="relative">
               <input
+                id="login-password" autoComplete="current-password"
                 className="input-premium pr-10"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
@@ -94,7 +96,7 @@ export default function Login() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition"
-                tabIndex="-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>

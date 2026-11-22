@@ -46,14 +46,14 @@ export default function Reports() {
           <p className="text-slate-500 mt-2">Detailed breakdown of your spending</p>
         </div>
         <div className="flex gap-2">
-          <select className="input-premium w-40" value={month} onChange={e => setMonth(+e.target.value)}>
+          <select aria-label="Month" className="input-premium w-40" value={month} onChange={e => setMonth(+e.target.value)}>
             {Array.from({ length: 12 }, (_, i) => (
               <option key={i} value={i + 1}>
                 {new Date(0, i).toLocaleString('en', { month: 'long' })}
               </option>
             ))}
           </select>
-          <input className="input-premium w-28" type="number" value={year} onChange={e => setYear(+e.target.value)} />
+          <input aria-label="Year" className="input-premium w-28" type="number" value={year} onChange={e => setYear(+e.target.value)} />
         </div>
       </div>
 

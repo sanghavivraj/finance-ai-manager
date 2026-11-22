@@ -3,13 +3,12 @@ import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
 import ClickableLogo from './ClickableLogo.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
-import { LayoutDashboard, Wallet, Receipt, PiggyBank, BarChart3, LogOut, Sparkles, Settings, Target, Dna, Users } from 'lucide-react';
+import { LayoutDashboard, Wallet, Receipt, BarChart3, LogOut, Sparkles, Settings, Target, Dna, Users } from 'lucide-react';
 
 const links = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/budgets', label: 'Budgets', icon: Wallet },
-  { to: '/expenses', label: 'Expenses', icon: Receipt },
-  { to: '/income', label: 'Income', icon: PiggyBank },
+  { to: '/transactions', label: 'Transactions', icon: Receipt },
   { to: '/goals', label: 'Savings Vault', icon: Target },
   { to: '/financial-dna', label: 'Financial DNA', icon: Dna },
   { to: '/peer-check', label: 'Peer Check', icon: Users },

@@ -1,28 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
-import { Target, PiggyBank, Calendar, TrendingUp, TrendingDown, ArrowUpRight, Sparkles, RefreshCw } from 'lucide-react';
+import { Target, TrendingUp, TrendingDown, Sparkles, RefreshCw } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 
 export default function GoalIntelligence() {
-  const [goalAnalysis, setGoalAnalysis] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  const loadGoalAnalysis = async () => {
-    setLoading(true);
-    try {
-      const response = await api.get('/ai/goal-intelligence');
-      setGoalAnalysis(response.data);
-    } catch (err) {
-      console.error('Error loading goal analysis:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadGoalAnalysis();
-  }, []);
+  const q = useQuery({ queryKey: ['ai', 'goals'], queryFn: () => api.get('/ai/goal-intelligence').then((r) => r.data), staleTime: 5 * 60 * 1000 });
+  const goalAnalysis = q.data ?? null;
+  const loading = q.isLoading || q.isFetching && !q.data;
+  const loadGoalAnalysis = () => q.refetch();
 
   if (loading) {
     return (
