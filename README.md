@@ -133,3 +133,33 @@ In the web app open **Category Settings → Link Telegram → Generate code**, t
 cd server && npm test      # Vitest + Supertest, no database required
 ```
 GitHub Actions runs server validation + tests and the client build on every push.
+
+## How it is built
+
+```
+client/  React + Vite. All server data goes through one shared cache (src/lib/queries.js, React Query).
+server/
+  services/money.js     THE one place that decides what is "spending", "saving" and "money left".
+  services/ledger.js    money-moving operations (add expense, deposit to goal, set budget), used by the web, the AI and the bot
+  services/nudges.js    Telegram alerts (80% / 100% budget, unusual day, Sunday summary), sent at most once each
+  services/merchantMemory.js  learns which category you use for a merchant
+  ai/facts.js           the numbers the AI may talk about (calculated in code, never by the AI)
+  ai/ask.js             Ask Your Money: answer + "based on" sources + figure check + optional proposal
+  ai/actions.js         AI can only PROPOSE a change; it runs after you confirm (signed, 10 min, single use)
+  validation/schemas.js one zod schema per write endpoint
+  migrations/           versioned SQL, applied once each at startup (config/migrate.js)
+```
+
+## Testing
+
+| What | Command |
+| --- | --- |
+| Unit tests (no database) | `cd server && npm test` / `cd client && npm test` |
+| Real-database checks (rollover, goals, rollback) | `cd server && DB_NAME=finance_test npm run test:integration` |
+| Every feature over HTTP (scratch DB!) | `cd server && BASE=http://localhost:5051 npm run test:e2e` |
+| Dashboard / DNA / Peer strict checks | `cd server && BASE=http://localhost:5051 npm run test:strict` |
+| Password reset by email (fake mail server) | `cd server && node scripts/e2e-email.mjs` |
+| AI quality, against the real AI | `cd server && BASE=http://localhost:5051 node scripts/ai-eval.mjs` |
+| Browser end to end | `cd client && BASE=http://localhost:3012 npm run test:e2e` |
+
+Start the test API with `REGISTER_RATE_MAX=5000 RESET_RATE_MAX=5000` (the tests create many users) and **never against your real database**. Optional settings: `AI_DAILY_LIMIT` (AI questions per user per day, default 150), `LOG_REQUESTS=1` (one JSON log line per request), `GET /api/health/deep` for uptime monitors.

@@ -8,6 +8,25 @@ on:
 jobs:
   server:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: finance_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASS: postgres
+      DB_NAME: finance_ci
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret
+      NODE_ENV: test
+      REGISTER_RATE_MAX: 5000
+      RESET_RATE_MAX: 5000
     defaults:
       run:
         working-directory: server
@@ -20,7 +39,25 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm run validate
-      - run: npm test
+      - name: Unit tests (no database needed)
+        run: npm test
+      - name: Create the database tables
+        run: psql "postgresql://postgres:postgres@localhost:5432/finance_ci" -f ../database/schema.sql
+      - name: Real-database checks (month rollover, goal sync, rollback)
+        run: DB_NAME=finance_ci node scripts/integration.mjs
+      - name: Start the API
+        run: |
+          PORT=5051 TELEGRAM_BOT_TOKEN= node index.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://localhost:5051/api/health && break; sleep 0.5; done
+      - name: Every feature over real HTTP
+        run: BASE=http://localhost:5051 node scripts/e2e-api.mjs
+      - name: Dashboard / DNA / Peer strict checks
+        run: BASE=http://localhost:5051 node scripts/strict-check.mjs
+      - name: Password reset by email (fake mail server)
+        run: E2E_DB=finance_ci node scripts/e2e-email.mjs
+      - name: API log (on failure)
+        if: failure()
+        run: tail -n 80 /tmp/api.log
 
   client:
     runs-on: ubuntu-latest
@@ -35,4 +72,6 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
