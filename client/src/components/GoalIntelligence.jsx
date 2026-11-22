@@ -11,7 +11,7 @@ export default function GoalIntelligence() {
   const loadGoalAnalysis = async () => {
     setLoading(true);
     try {
-      const response = await api.get('/goal-intelligence');
+      const response = await api.get('/ai/goal-intelligence');
       setGoalAnalysis(response.data);
     } catch (err) {
       console.error('Error loading goal analysis:', err);

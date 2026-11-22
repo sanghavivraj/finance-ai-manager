@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 import { Sparkles, Eye, EyeOff, KeyRound, Mail, ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react';
 import api from '../services/api.js';
 
@@ -58,7 +59,8 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-50 via-white to-accent-50">
+    <div className="relative min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-50 via-white to-accent-50">
+      <ThemeToggle className="absolute top-4 right-4" />
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}

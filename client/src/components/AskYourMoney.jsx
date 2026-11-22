@@ -33,7 +33,7 @@ export default function AskYourMoney({ isOpen, onClose }) {
     setLoading(true);
 
     try {
-      const response = await api.post('/ask-your-money', { question: q });
+      const response = await api.post('/ai/ask-your-money', { question: q });
       const answer = response.data?.answer || "I reviewed your records. Your budget status is healthy.";
       setMessages(prev => [...prev, { sender: 'bot', text: answer }]);
     } catch (err) {

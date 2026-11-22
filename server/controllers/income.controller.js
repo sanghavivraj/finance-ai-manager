@@ -1,4 +1,6 @@
 import { pool } from '../config/db.js';
+import { ensureMonthSetup } from '../utils/monthRollover.js';
+import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
 
 // 1. ADD INCOME
 export const add = async (req, res, next) => {
@@ -11,9 +13,8 @@ export const add = async (req, res, next) => {
     }
     
     // Validate amount
-    if (!amount || isNaN(amount) || parseFloat(amount) <= 0) {
-      return res.status(400).json({ error: 'Amount must be a positive number' });
-    }
+    const numAmount = parseAmount(amount);
+    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
     
     // Validate date
     if (date && isNaN(new Date(date).getTime())) {
@@ -22,10 +23,10 @@ export const add = async (req, res, next) => {
     
     await pool.query(
       `INSERT INTO incomes (user_id, source, amount, date, is_salary) VALUES ($1,$2,$3,$4,$5)`,
-      [req.user.id, source, amount, date || new Date(), !!is_salary]
+      [req.user.id, source, numAmount, date || new Date(), !!is_salary]
     );
     if (is_salary) {
-      await pool.query(`UPDATE users SET monthly_income=$1 WHERE id=$2`, [amount, req.user.id]);
+      await pool.query(`UPDATE users SET monthly_income=$1 WHERE id=$2`, [numAmount, req.user.id]);
     }
     res.json({ success: true });
   } catch (e) { next(e); }
@@ -34,6 +35,7 @@ export const add = async (req, res, next) => {
 // 2. LIST INCOME (Filtered by CURRENT MONTH ONLY)
 export const list = async (req, res, next) => {
   try {
+    await ensureMonthSetup(req.user.id);
     const now = new Date();
     const currentMonth = now.getMonth() + 1;
     const currentYear = now.getFullYear();
@@ -61,9 +63,8 @@ export const update = async (req, res, next) => {
     }
     
     // Validate amount
-    if (!amount || isNaN(amount) || parseFloat(amount) <= 0) {
-      return res.status(400).json({ error: 'Amount must be a positive number' });
-    }
+    const numAmount = parseAmount(amount);
+    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
     
     // Validate date
     if (date && isNaN(new Date(date).getTime())) {
@@ -73,10 +74,10 @@ export const update = async (req, res, next) => {
     await pool.query(
       `UPDATE incomes SET source=$1, amount=$2, date=$3, is_salary=$4 
        WHERE id=$5 AND user_id=$6`,
-      [source, amount, date, !!is_salary, req.params.id, req.user.id]
+      [source, numAmount, date, !!is_salary, req.params.id, req.user.id]
     );
     if (is_salary) {
-      await pool.query(`UPDATE users SET monthly_income=$1 WHERE id=$2`, [amount, req.user.id]);
+      await pool.query(`UPDATE users SET monthly_income=$1 WHERE id=$2`, [numAmount, req.user.id]);
     }
     res.json({ success: true });
   } catch (e) { next(e); }

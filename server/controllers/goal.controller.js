@@ -1,4 +1,5 @@
-import { pool } from '../config/db.js';
+import { pool, withTx } from '../config/db.js';
+import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
 import { projectGoal } from '../utils/goalProjection.js';
 
 export const list = async (req, res, next) => {
@@ -72,68 +73,70 @@ export const list = async (req, res, next) => {
 export const create = async (req, res, next) => {
   try {
     const { name, target, current, deadline, icon } = req.body;
-    const initialAmount = parseFloat(current || 0);
     const userId = req.user.id;
-
-    const { rows } = await pool.query(
-      `INSERT INTO goals (user_id, name, target_amount, current_amount, deadline, icon)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [userId, name, target, initialAmount, deadline || null, icon || '🎯']
-    );
-
-    if (initialAmount > 0) {
-      const { rows: catRows } = await pool.query(
-        `SELECT id FROM categories WHERE LOWER(name) = 'savings' LIMIT 1`
-      );
-      const savingsCatId = catRows[0]?.id || 6;
-
-      await pool.query(
-        `INSERT INTO expenses (user_id, category_id, amount, description, merchant, date, payment_method)
-         VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 'transfer')`,
-        [userId, savingsCatId, initialAmount, `Initial deposit: ${name}`, name]
-      );
+    if (!name || String(name).trim().length < 1 || String(name).length > 60) {
+      return res.status(400).json({ error: 'Goal name must be 1-60 characters' });
+    }
+    const targetAmount = parseAmount(target);
+    if (targetAmount === null) return res.status(400).json({ error: 'Target ' + AMOUNT_ERROR.charAt(0).toLowerCase() + AMOUNT_ERROR.slice(1) });
+    const hasInitial = current !== undefined && current !== null && current !== '' && Number(current) !== 0;
+    const initialAmount = hasInitial ? parseAmount(current) : 0;
+    if (initialAmount === null) return res.status(400).json({ error: 'Starting amount must be a positive number' });
+    if (deadline) {
+      const d = parseDate(deadline, { allowFuture: true });
+      if (!d || d.getTime() < Date.now() - 24 * 3600 * 1000) {
+        return res.status(400).json({ error: 'Deadline must be a valid date in the future' });
+      }
     }
 
-    res.json(rows[0]);
+    const goal = await withTx(async (c) => {
+      const { rows } = await c.query(
+        `INSERT INTO goals (user_id, name, target_amount, current_amount, deadline, icon)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+        [userId, String(name).trim(), targetAmount, initialAmount, deadline || null, icon || '🎯']
+      );
+      if (initialAmount > 0) {
+        const { rows: catRows } = await c.query(`SELECT id FROM categories WHERE LOWER(name) = 'savings' LIMIT 1`);
+        if (!catRows[0]) { const e = new Error('Savings category is missing'); e.status = 500; throw e; }
+        await c.query(
+          `INSERT INTO expenses (user_id, category_id, amount, description, merchant, date, payment_method, goal_id)
+           VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 'transfer', $6)`,
+          [userId, catRows[0].id, initialAmount, `Initial deposit: ${name}`, name, rows[0].id]
+        );
+      }
+      return rows[0];
+    });
+
+    res.json(goal);
   } catch (e) { next(e); }
 };
 
 export const deposit = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { amount } = req.body;
-    const numAmount = parseFloat(amount);
+    const numAmount = parseAmount(req.body.amount);
+    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
     const userId = req.user.id;
 
-    // 1. Get goal info
-    const { rows: goalRows } = await pool.query(
-      `SELECT * FROM goals WHERE id=$1 AND user_id=$2`,
-      [id, userId]
-    );
-    if (goalRows.length === 0) {
-      return res.status(404).json({ error: 'Goal not found' });
-    }
-    const goal = goalRows[0];
+    const ok = await withTx(async (c) => {
+      const { rows } = await c.query(`SELECT * FROM goals WHERE id=$1 AND user_id=$2 FOR UPDATE`, [id, userId]);
+      if (!rows[0]) return false;
+      const goal = rows[0];
 
-    // 2. Update goal current_amount
-    await pool.query(
-      `UPDATE goals SET current_amount = current_amount + $1 WHERE id=$2 AND user_id=$3`,
-      [numAmount, id, userId]
-    );
+      const { rows: catRows } = await c.query(`SELECT id FROM categories WHERE LOWER(name) = 'savings' LIMIT 1`);
+      if (!catRows[0]) { const e = new Error('Savings category is missing'); e.status = 500; throw e; }
 
-    // 3. Find category ID for 'Savings'
-    const { rows: catRows } = await pool.query(
-      `SELECT id FROM categories WHERE LOWER(name) = 'savings' LIMIT 1`
-    );
-    const savingsCatId = catRows[0]?.id || 6;
+      await c.query(`UPDATE goals SET current_amount = current_amount + $1 WHERE id=$2 AND user_id=$3`, [numAmount, id, userId]);
+      // Matching ledger entry keeps Expenses and the Savings Vault in sync
+      await c.query(
+        `INSERT INTO expenses (user_id, category_id, amount, description, merchant, date, payment_method, goal_id)
+         VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 'transfer', $6)`,
+        [userId, catRows[0].id, numAmount, `Deposit to ${goal.name}`, goal.name, goal.id]
+      );
+      return true;
+    });
 
-    // 4. Record matching transaction in expenses table so Expenses & Savings Vault stay perfectly synchronized
-    await pool.query(
-      `INSERT INTO expenses (user_id, category_id, amount, description, merchant, date, payment_method)
-       VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 'transfer')`,
-      [userId, savingsCatId, numAmount, `Deposit to ${goal.name}`, goal.name]
-    );
-
+    if (!ok) return res.status(404).json({ error: 'Goal not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
 };

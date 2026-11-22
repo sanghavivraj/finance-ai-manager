@@ -4,7 +4,11 @@ import jwt from 'jsonwebtoken';
 
 // No real DB / Telegram connection in unit tests
 const query = vi.fn();
-vi.mock('../config/db.js', () => ({ pool: { query: (...a) => query(...a) } }));
+const client = { query: (...a) => query(...a), release: () => {} };
+vi.mock('../config/db.js', () => ({
+  pool: { query: (...a) => query(...a), connect: async () => client },
+  withTx: async (fn) => fn(client),
+}));
 vi.mock('../telegramBot.js', () => ({ default: { sendMessage: vi.fn() } }));
 
 let app;
@@ -97,14 +101,58 @@ describe('category toggle is per-user', () => {
 
 describe('AI endpoints', () => {
   it('validates the question', async () => {
-    const res = await request(app).post('/api/ask-your-money')
+    const res = await request(app).post('/api/ai/ask-your-money')
       .set('Authorization', `Bearer ${token(1)}`).send({ question: '   ' });
     expect(res.status).toBe(400);
   });
 
   it('rejects over-long questions', async () => {
-    const res = await request(app).post('/api/ask-your-money')
+    const res = await request(app).post('/api/ai/ask-your-money')
       .set('Authorization', `Bearer ${token(1)}`).send({ question: 'x'.repeat(501) });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('money input validation', () => {
+  const auth = () => ({ Authorization: `Bearer ${token(1)}` });
+
+  it('rejects non-numeric / negative expense amounts', async () => {
+    for (const amount of ['abc', -5, 0]) {
+      const res = await request(app).post('/api/expenses').set(auth())
+        .send({ category_id: 1, amount, description: 'x' });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('rejects a bad goal deposit', async () => {
+    const res = await request(app).post('/api/goals/1/deposit').set(auth()).send({ amount: 'abc' });
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a goal with a past deadline', async () => {
+    const res = await request(app).post('/api/goals').set(auth())
+      .send({ name: 'Trip', target: 1000, deadline: '2020-01-01' });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('forgot-password does not reveal whether an account exists', () => {
+  it('gives the same response for unknown emails', async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    const unknown = await request(app).post('/api/auth/forgot-password').send({ email: 'nobody@x.com' });
+    query.mockResolvedValueOnce({ rows: [{ id: 1, name: 'A', email: 'a@x.com', telegram_id: null }] });
+    query.mockResolvedValueOnce({ rows: [] });
+    const known = await request(app).post('/api/auth/forgot-password').send({ email: 'a@x.com' });
+    expect(unknown.status).toBe(200);
+    expect(known.body).toEqual(unknown.body);
+  });
+});
+
+describe('error handling', () => {
+  it('turns bad database input into a 400, not a 500', async () => {
+    query.mockRejectedValueOnce(Object.assign(new Error('invalid input syntax'), { code: '22P02' }));
+    const res = await request(app).delete('/api/expenses/abc').set({ Authorization: `Bearer ${token(1)}` });
+    expect(res.status).toBe(400);
+    expect(res.body.error).not.toMatch(/syntax/);
   });
 });

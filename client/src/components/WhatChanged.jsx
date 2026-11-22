@@ -11,7 +11,7 @@ export default function WhatChanged() {
   const loadChanges = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/what-changed');
+      const res = await api.get('/ai/what-changed');
       setData(res.data);
     } catch (err) {
       console.error('Error loading changes:', err);

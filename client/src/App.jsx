@@ -1,21 +1,23 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
+import WelcomeOverlay from './components/WelcomeOverlay.jsx';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Budgets from './pages/Budgets.jsx';
-import Expenses from './pages/Expenses.jsx';
-import Income from './pages/Income.jsx';
-import Reports from './pages/Reports.jsx';
-import CategorySettings from './pages/CategorySettings.jsx';
-import Goals from './pages/Goals.jsx';
-import FinancialDNA from './pages/FinancialDNA.jsx';
-import PeerCheck from './pages/PeerCheck.jsx';
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Budgets = lazy(() => import('./pages/Budgets.jsx'));
+const Expenses = lazy(() => import('./pages/Expenses.jsx'));
+const Income = lazy(() => import('./pages/Income.jsx'));
+const Reports = lazy(() => import('./pages/Reports.jsx'));
+const CategorySettings = lazy(() => import('./pages/CategorySettings.jsx'));
+const Goals = lazy(() => import('./pages/Goals.jsx'));
+const FinancialDNA = lazy(() => import('./pages/FinancialDNA.jsx'));
+const PeerCheck = lazy(() => import('./pages/PeerCheck.jsx'));
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, welcomeName, clearWelcome } = useAuth();
   if (loading) return <div className="p-8 text-center">Loading…</div>;
   if (!user) return (
     <Routes>
@@ -26,7 +28,10 @@ export default function App() {
     </Routes>
   );
   return (
+    <>
+    {welcomeName && <WelcomeOverlay name={welcomeName} onDone={clearWelcome} />}
     <Layout>
+      <Suspense fallback={<div className="p-8 text-center text-slate-500">Loading…</div>}>
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/budgets" element={<Budgets />} />
@@ -40,6 +45,8 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
+      </Suspense>
     </Layout>
+    </>
   );
 }

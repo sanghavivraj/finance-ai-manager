@@ -3,10 +3,18 @@
 @tailwind utilities;
 
 @layer base {
+  /* Calm page background: neutral with a very faint brand tint (was a loud pastel purple/teal wash) */
   body {
-    @apply bg-gradient-to-br from-slate-50 via-purple-50 to-teal-50;
+    background: linear-gradient(135deg, #f7f7f5 0%, #f4f2fb 55%, #f0f8f6 100%) fixed;
+    color: theme('colors.slate.900');
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   }
+  .dark body {
+    background: linear-gradient(135deg, #0e0f11 0%, #121117 55%, #0b1413 100%) fixed;
+  }
+  html.dark { background: #0e0f11; }
+  /* Native form controls, scrollbars and autofill follow the theme */
+  .dark input, .dark select, .dark textarea { color-scheme: dark; }
 }
 
 @layer components {
@@ -59,6 +67,22 @@
   }
 }
 
+/* ---------- dark mode: component classes defined with @apply above ---------- */
+.dark .glass-card { background-color: rgb(26 26 25 / 0.74); border-color: rgb(255 255 255 / 0.08); box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
+.dark .glass-card-dark { background-color: rgb(16 16 16 / 0.8); border-color: rgb(255 255 255 / 0.08); }
+.dark .card { background-color: #1a1a19; border-color: #363634; }
+.dark .input-premium { background-color: rgb(16 16 16 / 0.6); border-color: #363634; color: #f2f1ee; }
+.dark .input-premium:focus { border-color: #8f82e4; --tw-ring-color: rgb(116 100 219 / 0.3); }
+.dark .input { background-color: rgb(16 16 16 / 0.6); border-color: #4a4a46; color: #f2f1ee; }
+.dark .btn-ghost { color: #d7d6ce; }
+.dark .btn-ghost:hover { background-color: #272726; }
+.dark .bg-clip-text { filter: brightness(1.7) saturate(0.9); }   /* gradient headings: keep readable on dark */
+.dark ::placeholder { color: #7f7e77; opacity: 1; }
+.dark .app-toast { background: #232322 !important; color: #f2f1ee !important; border: 1px solid #383836; }
+.dark ::-webkit-scrollbar { width: 10px; height: 10px; }
+.dark ::-webkit-scrollbar-thumb { background: #3a3a37; border-radius: 8px; }
+.dark ::-webkit-scrollbar-track { background: transparent; }
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -105,3 +129,12 @@
   animation: glass-shine 3s ease-in-out infinite;
 }
 
+
+/* Pump chart */
+@keyframes pc-dash { to { stroke-dashoffset: -32; } }
+@keyframes pc-blink { 50% { opacity: .35; } }
+.pc-flow { animation: pc-dash 1.2s linear infinite; opacity: .55; }
+.pc-ring { animation: pc-dash 2s linear infinite; }
+.pc-blink { animation: pc-blink .9s ease-in-out infinite; }
+.pc-can:focus-visible { outline: none; filter: drop-shadow(0 0 6px rgb(124 106 219 / .8)); }
+@media (prefers-reduced-motion: reduce) { .pc-flow, .pc-ring, .pc-blink { animation: none; } }

@@ -12,6 +12,22 @@ export const pool = new pg.Pool({
 
 pool.on('error', e => console.error('DB error', e));
 
+/** Run fn(client) inside a transaction: commits on success, rolls back (and rethrows) on any error. */
+export async function withTx(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* connection already broken */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // Auto-migrate tables if not exists
 pool.query(`
   CREATE TABLE IF NOT EXISTS goals (
@@ -63,6 +79,30 @@ pool.query(`
       savings_pct NUMERIC(5, 2) NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
+
+  -- Link savings expenses to the goal they fed (so edits/deletes adjust the right goal)
+  ALTER TABLE expenses ADD COLUMN IF NOT EXISTS goal_id INT REFERENCES goals(id) ON DELETE SET NULL;
+  -- Month rollover: salary carried over from last month is flagged; users remember the last month set up
+  ALTER TABLE incomes ADD COLUMN IF NOT EXISTS auto_carried BOOLEAN DEFAULT false;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS rollover_month VARCHAR(7);
+
+  -- Data integrity: block NaN / non-positive money values at the database level.
+  -- NOT VALID = enforced for all new/updated rows without failing on legacy rows.
+  DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_expenses_amount') THEN
+      ALTER TABLE expenses ADD CONSTRAINT chk_expenses_amount CHECK (amount > 0 AND amount <> 'NaN') NOT VALID;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_incomes_amount') THEN
+      ALTER TABLE incomes ADD CONSTRAINT chk_incomes_amount CHECK (amount > 0 AND amount <> 'NaN') NOT VALID;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_goals_amounts') THEN
+      ALTER TABLE goals ADD CONSTRAINT chk_goals_amounts
+        CHECK (target_amount > 0 AND target_amount <> 'NaN' AND current_amount >= 0 AND current_amount <> 'NaN') NOT VALID;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_budgets_amount') THEN
+      ALTER TABLE budgets ADD CONSTRAINT chk_budgets_amount CHECK (amount >= 0 AND amount <> 'NaN') NOT VALID;
+    END IF;
+  END $$;
 
   INSERT INTO peer_benchmarks (id, tier_name, min_income, max_income, food_pct, housing_pct, shopping_pct, transport_pct, savings_pct)
   VALUES 

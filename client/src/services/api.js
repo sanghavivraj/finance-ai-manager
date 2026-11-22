@@ -12,6 +12,12 @@ api.interceptors.request.use(cfg => {
 api.interceptors.response.use(
   response => response,
   error => {
+    // Expired / invalid session: clear token and go to login (but not for failed login attempts)
+    const url = error.config?.url || '';
+    if (error.response?.status === 401 && !url.startsWith('/auth/login') && !url.startsWith('/auth/register')) {
+      localStorage.removeItem('token');
+      if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+    }
     console.error('API Error:', error);
     return Promise.reject(error);
   }

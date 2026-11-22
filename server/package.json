@@ -8,7 +8,8 @@
     "build": "echo 'Build script not implemented'",
     "test": "vitest run",
     "lint": "echo 'Lint script not implemented'",
-    "validate": "node --check index.js && node --check app.js"
+    "validate": "node --check index.js && node --check app.js",
+    "test:integration": "node scripts/integration.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.23.0",
@@ -23,6 +24,7 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
     "node-telegram-bot-api": "^1.2.0",
+    "nodemailer": "^10.6.1",
     "pg": "^8.12.0"
   },
   "devDependencies": {

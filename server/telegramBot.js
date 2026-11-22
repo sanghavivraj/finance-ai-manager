@@ -4,7 +4,8 @@ import { GoogleGenAI } from '@google/genai';
 import Groq, { toFile } from 'groq-sdk';
 import axios from 'axios';
 import dotenv from 'dotenv';
-import { pool } from './config/db.js';
+import { pool, withTx } from './config/db.js';
+import { ensureMonthSetup } from './utils/monthRollover.js';
 
 dotenv.config();
 
@@ -16,6 +17,9 @@ console.log('🔑 Groq API Key:', process.env.GROQ_API_KEY ? 'Loaded' : 'MISSING
 const bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN, { polling: true });
 
 // Prevent 409 Conflict loops on Polling Error
+// Escape Telegram legacy-Markdown control characters in user/AI-provided text
+const mdEscape = (v) => String(v ?? '').replace(/([_*`\[])/g, '\\$1');
+
 bot.on('polling_error', (error) => {
   console.error('⚠️ Telegram Polling Error:', error.message || error);
 });
@@ -197,6 +201,16 @@ async function linkAccount(chatId, codeRaw) {
 }
 
 // Link command
+bot.onText(/^\/(start|help)\b/, async (msg) => {
+  await bot.sendMessage(msg.chat.id,
+    "👋 *FinanceAI bot*\n\n" +
+    "1️⃣ Link your account: get a code in the web app (Settings), then send `/link CODE`\n" +
+    "2️⃣ Log expenses by text: `230 food`, `1200 shopping at zara`\n" +
+    "3️⃣ Or send a *voice note* or a *receipt photo*\n\n" +
+    "Commands: /balance, /status, /help",
+    { parse_mode: 'Markdown' });
+});
+
 bot.onText(/\/link (.+)/, async (msg, match) => {
   await linkAccount(msg.chat.id, match[1]);
 });
@@ -208,16 +222,31 @@ bot.onText(/\/balance/, async (msg) => {
     const userId = await getUserIdByChatId(chatId);
     if (!userId) return bot.sendMessage(chatId, "❌ Account not linked. Use `/link CODE` (get CODE in the web app)", { parse_mode: 'Markdown' });
 
-    const { rows: u } = await pool.query(`SELECT monthly_income FROM users WHERE id = $1`, [userId]);
-    const income = parseFloat(u[0]?.monthly_income || 0);
+    await ensureMonthSetup(userId);
+    const now = new Date();
+    const month = now.getMonth() + 1, year = now.getFullYear();
 
-    const { rows: spentRows } = await pool.query(
-      `SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE user_id = $1`, 
-      [userId]
+    const { rows: incRows } = await pool.query(
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM incomes
+       WHERE user_id = $1 AND EXTRACT(MONTH FROM date) = $2 AND EXTRACT(YEAR FROM date) = $3`,
+      [userId, month, year]
     );
-    const spent = parseFloat(spentRows[0].total);
-    
-    bot.sendMessage(chatId, `💰 *Balance Overview*\n• Income: ₹${income.toLocaleString()}\n• Spent: ₹${spent.toLocaleString()}\n• Remaining: ₹${(income - spent).toLocaleString()}`, { parse_mode: 'Markdown' });
+    const { rows: spentRows } = await pool.query(
+      `SELECT
+         COALESCE(SUM(e.amount) FILTER (WHERE LOWER(c.name) NOT IN ('savings','investments')), 0) AS living,
+         COALESCE(SUM(e.amount) FILTER (WHERE LOWER(c.name) IN ('savings','investments')), 0) AS saved
+       FROM expenses e JOIN categories c ON c.id = e.category_id
+       WHERE e.user_id = $1 AND EXTRACT(MONTH FROM e.date) = $2 AND EXTRACT(YEAR FROM e.date) = $3`,
+      [userId, month, year]
+    );
+    const income = parseFloat(incRows[0].total);
+    const living = parseFloat(spentRows[0].living);
+    const saved = parseFloat(spentRows[0].saved);
+    const inr = (n) => '₹' + n.toLocaleString('en-IN');
+
+    bot.sendMessage(chatId,
+      `💰 *This month*\n• Income: ${inr(income)}\n• Spent: ${inr(living)}\n• Saved/Invested: ${inr(saved)}\n• Left to spend: ${inr(income - living - saved)}`,
+      { parse_mode: 'Markdown' });
   } catch (error) {
     bot.sendMessage(chatId, "❌ Error fetching balance.");
   }
@@ -260,30 +289,30 @@ async function checkDuplicateExpense(userId, amount, merchant = null) {
 
 // Helper to insert expense into DB
 async function insertExpense({ userId, categoryId, amount, description, merchant, catName }) {
-  await pool.query(
-    `INSERT INTO expenses (user_id, category_id, amount, description, date, merchant)
-     VALUES ($1, $2, $3, $4, CURRENT_DATE, $5)`,
-    [userId, categoryId, amount, description, merchant]
-  );
-
-  if (catName === 'Savings' || catName === 'Investments') {
-    const { rows: goals } = await pool.query(
-      `SELECT id FROM goals WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1`,
-      [userId]
-    );
-    if (goals.length > 0) {
-      await pool.query(
-        `UPDATE goals SET current_amount = current_amount + $1 WHERE id = $2`,
-        [amount, goals[0].id]
-      );
-    } else {
-      await pool.query(
-        `INSERT INTO goals (user_id, name, target_amount, current_amount, icon)
-         VALUES ($1, 'Emergency & Wealth Vault', 100000, $2, '🛡️')`,
-        [userId, amount]
-      );
+  const isAsset = ['savings', 'investments'].includes((catName || '').toLowerCase());
+  // One transaction so the expense and the goal balance can never disagree
+  await withTx(async (c) => {
+    let goalId = null;
+    if (isAsset) {
+      const { rows: goals } = await c.query(`SELECT id FROM goals WHERE user_id = $1 ORDER BY created_at ASC, id ASC LIMIT 1`, [userId]);
+      if (goals.length > 0) {
+        goalId = goals[0].id;
+        await c.query(`UPDATE goals SET current_amount = current_amount + $1 WHERE id = $2`, [amount, goalId]);
+      } else {
+        const { rows } = await c.query(
+          `INSERT INTO goals (user_id, name, target_amount, current_amount, icon)
+           VALUES ($1, 'Emergency & Wealth Vault', 100000, $2, '🛡️') RETURNING id`,
+          [userId, amount]
+        );
+        goalId = rows[0].id;
+      }
     }
-  }
+    await c.query(
+      `INSERT INTO expenses (user_id, category_id, amount, description, date, merchant, goal_id)
+       VALUES ($1, $2, $3, $4, CURRENT_DATE, $5, $6)`,
+      [userId, categoryId, amount, description, merchant, goalId]
+    );
+  });
 }
 
 // Inline Keyboard Callback Query Handler (For Duplicate Confirmation Buttons)
@@ -310,11 +339,11 @@ bot.on('callback_query', async (query) => {
       await bot.answerCallbackQuery(query.id, { text: 'Expense added!' });
 
       return bot.editMessageText(
-        `✅ *Duplicate Expense Confirmed & Logged!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${pending.amount.toLocaleString()}\n🏷️ *Category*: ${pending.catName}\n🏪 *Merchant*: ${pending.merchant || 'N/A'}\n📝 *Note*: ${pending.description}\n━━━━━━━━━━━━━━━━━━\nSuccessfully logged into your account!`,
+        `✅ *Duplicate Expense Confirmed & Logged!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${pending.amount.toLocaleString()}\n🏷️ *Category*: ${mdEscape(pending.catName)}\n🏪 *Merchant*: ${mdEscape(pending.merchant || 'N/A')}\n📝 *Note*: ${mdEscape(pending.description)}\n━━━━━━━━━━━━━━━━━━\nSuccessfully logged into your account!`,
         { chat_id: chatId, message_id: messageId, parse_mode: 'Markdown' }
       );
     } catch (err) {
-      return bot.sendMessage(chatId, `❌ Error inserting duplicate: ${err.message}`);
+      return bot.sendMessage(chatId, "❌ Couldn't save that expense. Please try again.");
     }
   }
 
@@ -369,6 +398,9 @@ bot.on('photo', async (msg) => {
 
     // 1. Get highest resolution photo
     const photo = msg.photo[msg.photo.length - 1];
+    if (photo.file_size && photo.file_size > 10 * 1024 * 1024) {
+      return bot.sendMessage(chatId, '⚠️ That photo is too large (max 10 MB).');
+    }
     const fileLink = await bot.getFileLink(photo.file_id);
 
     // 2. Download photo buffer & convert to Base64
@@ -410,7 +442,7 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
 
     const parsed = sanitizeAndParseJson(rawText);
 
-    if (!parsed.amount || isNaN(parsed.amount)) {
+    if (!(Number.isFinite(Number(parsed.amount)) && Number(parsed.amount) > 0 && Number(parsed.amount) <= 1e9)) {
       await bot.deleteMessage(chatId, processingMsg.message_id);
       return bot.sendMessage(chatId, "🤔 Could not clearly identify transaction amount from the image. Please try a clearer photo or send text!");
     }
@@ -430,7 +462,7 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
 
       return bot.sendMessage(
         chatId,
-        `⚠️ *Possible Duplicate Receipt Detected!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${amount.toLocaleString()}\n🏷️ *Category*: ${catInfo.name}\n🏪 *Merchant*: ${merchant || 'N/A'}\n📝 *Note*: ${note}\n━━━━━━━━━━━━━━━━━━\nAn entry of ₹${amount.toLocaleString()} (${duplicate.merchant || duplicate.category_name}) already exists in your account.\n\nAre you sure you want to add this duplicate?`,
+        `⚠️ *Possible Duplicate Receipt Detected!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${amount.toLocaleString()}\n🏷️ *Category*: ${mdEscape(catInfo.name)}\n🏪 *Merchant*: ${mdEscape(merchant || 'N/A')}\n📝 *Note*: ${mdEscape(note)}\n━━━━━━━━━━━━━━━━━━\nAn entry of ₹${amount.toLocaleString()} (${mdEscape(duplicate.merchant || duplicate.category_name)}) already exists in your account.\n\nAre you sure you want to add this duplicate?`,
         {
           parse_mode: 'Markdown',
           reply_markup: {
@@ -451,9 +483,9 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
     const replyMsg = `🧾 *Receipt Parsed & Logged!*
 ━━━━━━━━━━━━━━━━━━
 💰 *Amount*: ₹${amount.toLocaleString()}
-🏷️ *Category*: ${catInfo.name}
+🏷️ *Category*: ${mdEscape(catInfo.name)}
 🏪 *Merchant*: ${merchant}
-📝 *Note*: ${note}
+📝 *Note*: ${mdEscape(note)}
 📅 *Date*: ${new Date().toLocaleDateString('en-IN')}
 ━━━━━━━━━━━━━━━━━━
 ✅ *Expense recorded successfully!*`;
@@ -461,7 +493,7 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
     bot.sendMessage(chatId, replyMsg, { parse_mode: 'Markdown' });
   } catch (error) {
     console.error('❌ Receipt OCR error:', error);
-    bot.sendMessage(chatId, `❌ Failed to process receipt photo: ${error.message}`);
+    bot.sendMessage(chatId, "❌ Couldn't read that receipt. Try a clearer photo, or just type it, e.g. `230 food`.");
   }
 });
 
@@ -484,6 +516,9 @@ bot.on('voice', async (msg) => {
 
     const processingMsg = await bot.sendMessage(chatId, "🎧 *Transcribing voice memo with Whisper AI...*", { parse_mode: 'Markdown' });
 
+    if ((msg.voice.file_size && msg.voice.file_size > 5 * 1024 * 1024) || (msg.voice.duration && msg.voice.duration > 120)) {
+      return bot.sendMessage(chatId, '⚠️ Voice notes must be under 2 minutes / 5 MB.');
+    }
     const fileLink = await bot.getFileLink(msg.voice.file_id);
     const audioRes = await axios.get(fileLink, { responseType: 'arraybuffer' });
     const audioBuffer = Buffer.from(audioRes.data);
@@ -524,7 +559,7 @@ Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
     const rawText = geminiRes.text || geminiRes.response?.text() || '{}';
     const parsed = sanitizeAndParseJson(rawText);
 
-    if (!parsed.amount || isNaN(parsed.amount)) {
+    if (!(Number.isFinite(Number(parsed.amount)) && Number(parsed.amount) > 0 && Number(parsed.amount) <= 1e9)) {
       await bot.deleteMessage(chatId, processingMsg.message_id);
       return bot.sendMessage(chatId, `🗣️ Transcribed: "${transcribedText}"\n\n❌ Could not detect amount. Try saying e.g. "Spent 350 on lunch"`);
     }
@@ -552,7 +587,7 @@ Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
 
       return bot.sendMessage(
         chatId,
-        `⚠️ *Possible Duplicate Voice Expense Detected!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${amount.toLocaleString()}\n🏷️ *Category*: ${catInfo.name}\n🏪 *Merchant*: ${merchant || 'N/A'}\n🗣️ *Speech*: "${transcribedText}"\n━━━━━━━━━━━━━━━━━━\nAn entry of ₹${amount.toLocaleString()} (${duplicate.merchant || duplicate.category_name}) already exists in your account.\n\nAre you sure you want to add this duplicate?`,
+        `⚠️ *Possible Duplicate Voice Expense Detected!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${amount.toLocaleString()}\n🏷️ *Category*: ${mdEscape(catInfo.name)}\n🏪 *Merchant*: ${mdEscape(merchant || 'N/A')}\n🗣️ *Speech*: "${transcribedText}"\n━━━━━━━━━━━━━━━━━━\nAn entry of ₹${amount.toLocaleString()} (${mdEscape(duplicate.merchant || duplicate.category_name)}) already exists in your account.\n\nAre you sure you want to add this duplicate?`,
         {
           parse_mode: 'Markdown',
           reply_markup: {
@@ -573,7 +608,7 @@ Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
 ━━━━━━━━━━━━━━━━━━
 🗣️ *Speech*: "${transcribedText}"
 💰 *Amount*: ₹${amount.toLocaleString()}
-🏷️ *Category*: ${catInfo.name}
+🏷️ *Category*: ${mdEscape(catInfo.name)}
 🏪 *Merchant*: ${merchant}
 ━━━━━━━━━━━━━━━━━━
 ✅ *Successfully logged into your account!*`;
@@ -581,7 +616,7 @@ Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
     bot.sendMessage(chatId, replyMsg, { parse_mode: 'Markdown' });
   } catch (error) {
     console.error('❌ Voice note error:', error);
-    bot.sendMessage(chatId, `❌ Failed to process voice memo: ${error.message}`);
+    bot.sendMessage(chatId, "❌ Couldn't process that voice note. Try again, or type it, e.g. `230 food`.");
   }
 });
 
@@ -662,7 +697,7 @@ bot.on('message', async (msg) => {
     if (keyword === 'salary') {
       await pool.query(`UPDATE users SET monthly_income = $1 WHERE id = $2`, [amount, userId]);
     }
-    return bot.sendMessage(chatId, `💰 Added ₹${amount.toLocaleString()} as ${note}!`);
+    return bot.sendMessage(chatId, `💰 Added ₹${amount.toLocaleString()} as ${mdEscape(note)}!`);
   }
 
   // Check Duplicate Expense (by amount and merchant across recent entries)
@@ -673,7 +708,7 @@ bot.on('message', async (msg) => {
 
     return bot.sendMessage(
       chatId,
-      `⚠️ *Possible Duplicate Expense Detected!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${amount.toLocaleString()}\n🏷️ *Category*: ${catInfo.name}\n🏪 *Merchant*: ${merchant || cleanTitle}\n━━━━━━━━━━━━━━━━━━\nAn expense of ₹${amount.toLocaleString()} (${duplicate.merchant || duplicate.category_name}) already exists in your account.\n\nAre you sure you want to add this duplicate?`,
+      `⚠️ *Possible Duplicate Expense Detected!*\n━━━━━━━━━━━━━━━━━━\n💰 *Amount*: ₹${amount.toLocaleString()}\n🏷️ *Category*: ${mdEscape(catInfo.name)}\n🏪 *Merchant*: ${merchant || cleanTitle}\n━━━━━━━━━━━━━━━━━━\nAn expense of ₹${amount.toLocaleString()} (${mdEscape(duplicate.merchant || duplicate.category_name)}) already exists in your account.\n\nAre you sure you want to add this duplicate?`,
       {
         parse_mode: 'Markdown',
         reply_markup: {
@@ -690,7 +725,7 @@ bot.on('message', async (msg) => {
 
   await insertExpense({ userId, categoryId: catInfo.id, amount, description: note, merchant, catName: catInfo.name });
 
-  bot.sendMessage(chatId, `✅ Added ₹${amount.toLocaleString()} to *${catInfo.name}* (${cleanTitle})!`, { parse_mode: 'Markdown' });
+  bot.sendMessage(chatId, `✅ Added ₹${amount.toLocaleString()} to *${mdEscape(catInfo.name)}* (${cleanTitle})!`, { parse_mode: 'Markdown' });
 });
 
 export default bot;

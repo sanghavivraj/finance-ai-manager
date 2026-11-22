@@ -3,16 +3,7 @@ import { motion } from 'framer-motion';
 import api from '../services/api.js';
 import { Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-
-const categoryIcons = {
-  'Food': '🍔',
-  'Shopping': '🛍️',
-  'Transport': '🚗',
-  'Bills': '📄',
-  'Entertainment': '🎮',
-  'Savings': '💰',
-  'Investments': '📈'
-};
+import { categoryIcons } from '../utils/categories.js';
 
 function TelegramLink() {
   const [code, setCode] = useState(null);
@@ -61,17 +52,6 @@ export default function CategorySettings() {
       await api.put(`/categories/${id}/toggle`);
       toast.success('Category updated');
       loadCategories();
-      
-      // 2. 🚀 AUTOMATICALLY REGENERATE BUDGET IN BACKGROUND
-      try {
-        await api.post('/budgets/generate-ai');
-        // Optional: Show a subtle message
-        toast.success('✨ Budgets automatically updated!');
-      } catch (err) {
-        // If no income is added yet, it will fail silently. That's okay!
-        console.log('Auto-budget skipped (no income yet)');
-      }
-      
     } catch (err) {
       toast.error('Failed to update category');
     }

@@ -11,7 +11,7 @@ export default function ProactiveInsights() {
   const loadInsights = async () => {
     setLoading(true);
     try {
-      const response = await api.get('/proactive-insights');
+      const response = await api.get('/ai/proactive-insights');
       setInsights(response.data);
     } catch (err) {
       console.error('Error loading insights:', err);
@@ -75,8 +75,8 @@ export default function ProactiveInsights() {
             <CheckCircle size={18} />
           </div>
           <div>
-            <div className="text-sm font-bold text-emerald-900">Spending is Healthy</div>
-            <div className="text-xs text-emerald-700">All active budgets and goals are within healthy thresholds.</div>
+            <div className="text-sm font-bold text-emerald-900">No alerts right now</div>
+            <div className="text-xs text-emerald-700">No budget or goal is over its limit. (If you have not added any data yet, nothing can be flagged.)</div>
           </div>
         </div>
       ) : (

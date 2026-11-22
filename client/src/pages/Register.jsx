@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { motion } from 'framer-motion';
+import ClickableLogo from '../components/ClickableLogo.jsx';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 import { Sparkles, Eye, EyeOff } from 'lucide-react';
 
 export default function Register() {
@@ -19,15 +21,17 @@ export default function Register() {
     try {
       await register(f.name, f.email, f.password);
       nav('/');
-    } catch {
-      setError('Registration failed. Please try a different email.');
+    } catch (err) {
+      // Show the server's real reason (short password, email already used, ...)
+      setError(err?.response?.data?.error || 'Registration failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-50 via-white to-accent-50">
+    <div className="relative min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-50 via-white to-accent-50">
+      <ThemeToggle className="absolute top-4 right-4" />
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -36,13 +40,7 @@ export default function Register() {
       >
         {/* Logo */}
         <div className="text-center mb-8">
-          <motion.div
-            whileHover={{ rotate: 360 }}
-            transition={{ duration: 0.6 }}
-            className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-primary-500 to-accent-600 flex items-center justify-center text-white text-2xl font-bold shadow-lg mb-4"
-          >
-            ₹
-          </motion.div>
+          <ClickableLogo size={96} className="mx-auto mb-4" />
           <h1 className="text-3xl font-bold bg-gradient-to-r from-primary-600 to-accent-600 bg-clip-text text-transparent">
             Create your account
           </h1>
@@ -98,7 +96,7 @@ export default function Register() {
                 value={f.password}
                 onChange={e => setF({ ...f, password: e.target.value })}
                 required
-                minLength={6}
+                minLength={8}
               />
               <button
                 type="button"

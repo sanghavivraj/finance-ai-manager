@@ -36,7 +36,7 @@ export default function Income() {
     // 1. Background Polling Interval (every 4 seconds)
     const interval = setInterval(() => {
       loadIncomes();
-    }, 4000);
+    }, 15000);
 
     // 2. Window Focus Re-fetch
     const handleFocus = () => {
@@ -127,12 +127,6 @@ export default function Income() {
         // 🎉 TRIGGER CELEBRATION
         triggerCelebration(amount);
 
-        // 🚀 AUTOMATICALLY REGENERATE BUDGET IN BACKGROUND
-        try {
-          await api.post('/budgets/generate-ai');
-        } catch (err) {
-          console.log('Auto-budget skipped');
-        }
         toast.success(`🎉 ${formatINR(amount)} added successfully!`, {
           duration: 3000,
           icon: '💰',
@@ -182,9 +176,9 @@ export default function Income() {
       >
         <div className="flex items-center justify-between">
           <div>
-            <motion.div className="text-emerald-100 text-sm font-medium mb-1">
+            <h1 className="text-emerald-100 text-sm font-medium mb-1">
               Total Income
-            </motion.div>
+            </h1>
             <motion.div 
               key={totalIncome}
               initial={{ scale: 0.5, opacity: 0 }}
@@ -237,8 +231,9 @@ export default function Income() {
             </h3>
             
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">Source</label>
+              <label htmlFor="income-source" className="block text-sm font-medium text-slate-700 mb-2">Source</label>
               <input
+                id="income-source"
                 type="text"
                 placeholder="e.g., Monthly Salary, Freelance"
                 className="input-premium"
@@ -249,11 +244,14 @@ export default function Income() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">Amount</label>
+              <label htmlFor="income-amount" className="block text-sm font-medium text-slate-700 mb-2">Amount</label>
               <div className="relative">
                 <IndianRupee className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
                 <input
+                  id="income-amount"
                   type="number"
+                  min="0.01"
+                  step="0.01"
                   placeholder="0"
                   className="input-premium pl-12"
                   value={form.amount}
@@ -264,10 +262,11 @@ export default function Income() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">Date</label>
+              <label htmlFor="income-date" className="block text-sm font-medium text-slate-700 mb-2">Date</label>
               <div className="relative">
                 <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
                 <input
+                  id="income-date"
                   type="date"
                   className="input-premium pl-12"
                   value={form.date}
@@ -325,7 +324,7 @@ export default function Income() {
               initial={{ x: -20, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               transition={{ delay: i * 0.05 }}
-              className="glass-card p-6 flex items-center justify-between hover:shadow-md"
+              className="glass-card p-4 sm:p-6 flex flex-wrap items-center justify-between gap-3 hover:shadow-md"
             >
               <div className="flex items-center gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-emerald-100 flex items-center justify-center text-emerald-600">
@@ -335,6 +334,11 @@ export default function Income() {
                   <div className="font-semibold text-slate-800">{inc.source}</div>
                   <div className="text-sm text-slate-500">
                     {new Date(inc.date).toLocaleDateString('en-IN')}
+                    {inc.auto_carried && (
+                      <span className="ml-2 px-2 py-0.5 bg-sky-100 text-sky-700 text-xs rounded-full" title="Copied from last month. Edit or delete it if it changed.">
+                        Carried over
+                      </span>
+                    )}
                     {inc.is_salary && (
                       <span className="ml-2 px-2 py-0.5 bg-emerald-100 text-emerald-700 text-xs rounded-full">
                         Salary
@@ -343,19 +347,21 @@ export default function Income() {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-4">
-                <div className="text-2xl font-bold text-emerald-600">
+              <div className="flex items-center gap-2 sm:gap-4">
+                <div className="text-xl sm:text-2xl font-bold text-emerald-600">
                   {formatINR(parseFloat(inc.amount))}
                 </div>
                 <button 
                   onClick={() => handleEdit(inc)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition-all"
+                  aria-label={`Edit ${inc.source}`}
+                  className="p-2.5 rounded-xl text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition-all"
                 >
                   <Edit2 size={18} />
                 </button>
                 <button 
                   onClick={() => handleDeleteClick(inc)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all"
+                  aria-label={`Delete ${inc.source}`}
+                  className="p-2.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all"
                 >
                   <Trash2 size={18} />
                 </button>

@@ -72,7 +72,7 @@ export default function PeerCheck() {
           className="w-14 h-14 rounded-full border-4 border-primary-500 border-t-transparent"
         />
         <p className="text-slate-600 font-medium animate-pulse">
-          Loading MoSPI/RBI urban peer benchmarks...
+          Loading peer benchmarks...
         </p>
       </div>
     );
@@ -109,7 +109,7 @@ export default function PeerCheck() {
             Peer Check
           </h1>
           <p className="text-slate-500 text-sm mt-1">
-            Compare your spending percentages with verified Indian urban household standards (MoSPI / RBI).
+            Compare your spending percentages with approximate Indian urban household reference ratios.
           </p>
         </div>
 
@@ -129,7 +129,7 @@ export default function PeerCheck() {
             Income Tier Comparison
           </span>
           <span className="text-xs text-slate-400 font-medium">
-            Your Monthly Basis: ~₹{effectiveMonthlyIncome?.toLocaleString()}/mo
+            Your Monthly Basis: ~₹{effectiveMonthlyIncome?.toLocaleString('en-IN')}/mo
           </span>
         </div>
 
@@ -148,7 +148,7 @@ export default function PeerCheck() {
               >
                 <div className="text-xs font-bold tracking-wide opacity-90">{tier.tier_name}</div>
                 <div className={`text-xs mt-1 ${isSelected ? 'text-white/80' : 'text-slate-400'}`}>
-                  ₹{Number(tier.min_income).toLocaleString()} – {Number(tier.max_income) > 1000000 ? 'Above' : `₹${Number(tier.max_income).toLocaleString()}`}
+                  ₹{Number(tier.min_income).toLocaleString('en-IN')} – {Number(tier.max_income) > 1000000 ? 'Above' : `₹${Number(tier.max_income).toLocaleString('en-IN')}`}
                 </div>
               </button>
             );
@@ -206,13 +206,13 @@ export default function PeerCheck() {
         >
           <div className="flex items-center gap-2 text-xs font-bold text-accent-400 uppercase tracking-wider">
             <ShieldCheck size={16} />
-            Verified Macroeconomic Benchmark
+            Illustrative Benchmark
           </div>
           <h3 className="text-lg font-bold text-white">
             Comparing against {activeTier?.tier_name}
           </h3>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Data calibrated against Indian Urban Consumer Expenditure (MoSPI) and Reserve Bank of India household savings indices. All comparisons are 100% private and computed locally.
+            Rough reference ratios for three income tiers, inspired by general Indian urban household spending patterns. They are approximate, not official MoSPI/RBI figures. Your data stays private to your account.
           </p>
         </motion.div>
       </div>
@@ -252,7 +252,7 @@ export default function PeerCheck() {
                     <div>
                       <span className="font-bold text-slate-800 text-sm">{comp.category}</span>
                       <div className="text-xs text-slate-500">
-                        You: ₹{comp.userAmount?.toLocaleString()}/mo • Peer Target: ₹{comp.benchmarkAmount?.toLocaleString()}/mo
+                        You: ₹{comp.userAmount?.toLocaleString('en-IN')}/mo • Peer Target: ₹{comp.benchmarkAmount?.toLocaleString('en-IN')}/mo
                       </div>
                     </div>
                   </div>

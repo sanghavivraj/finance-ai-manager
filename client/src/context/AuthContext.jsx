@@ -5,6 +5,7 @@ const Ctx = createContext();
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [welcomeName, setWelcomeName] = useState(null); // set right after a new account is created
 
   useEffect(() => {
     if (localStorage.getItem('token')) {
@@ -22,10 +23,12 @@ export function AuthProvider({ children }) {
     const { data } = await api.post('/auth/register', { name, email, password });
     localStorage.setItem('token', data.token);
     setUser(data.user);
+    setWelcomeName(data.user?.name || name); // triggers the welcome animation
   };
+  const clearWelcome = () => setWelcomeName(null);
   const logout = () => { localStorage.removeItem('token'); setUser(null); };
 
-  return <Ctx.Provider value={{ user, loading, login, register, logout, setUser }}>
+  return <Ctx.Provider value={{ user, loading, login, register, logout, setUser, welcomeName, clearWelcome }}>
     {children}
   </Ctx.Provider>;
 }

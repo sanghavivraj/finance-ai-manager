@@ -45,7 +45,7 @@ export default function Goals() {
     // 1. Background Polling Interval (every 4 seconds)
     const interval = setInterval(() => {
       loadGoals(true);
-    }, 4000);
+    }, 15000);
 
     // 2. Window Focus Re-fetch (instant refresh when returning from Telegram/other apps)
     const handleFocus = () => {

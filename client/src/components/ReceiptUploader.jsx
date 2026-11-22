@@ -72,7 +72,7 @@ export default function ReceiptUploader({ onParsed, onCancel }) {
       setProgressPercent(100);
 
       toast.success(
-        `Parsed ₹${parseFloat(parsedData.amount).toLocaleString()} from ${
+        `Parsed ₹${parseFloat(parsedData.amount).toLocaleString('en-IN')} from ${
           parsedData.merchant || parsedData.category || 'Receipt'
         }!`
       );

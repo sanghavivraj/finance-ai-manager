@@ -149,11 +149,12 @@ export default function ExpenseForm({ onAdded, editingExpense, onEditComplete })
 
       {/* Amount */}
       <div>
-        <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5">Amount</label>
+        <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5" htmlFor="exp-amount">Amount</label>
         <div className="relative">
           <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-          <input
+          <input id="exp-amount"
             type="number"
+            min="0.01"
             step="0.01"
             placeholder="0.00"
             className="input-premium pl-10"
@@ -166,10 +167,10 @@ export default function ExpenseForm({ onAdded, editingExpense, onEditComplete })
 
       {/* Category */}
       <div>
-        <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5">Category</label>
+        <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5" htmlFor="exp-category">Category</label>
         <div className="relative">
           <Tag className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-          <select
+          <select id="exp-category"
             className="input-premium pl-10 appearance-none"
             value={form.category_id}
             onChange={(e) => setForm({ ...form, category_id: e.target.value })}
@@ -186,10 +187,10 @@ export default function ExpenseForm({ onAdded, editingExpense, onEditComplete })
       {/* Merchant & Date */}
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5">Merchant</label>
+          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5" htmlFor="exp-merchant">Merchant</label>
           <div className="relative">
             <Store className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
+            <input id="exp-merchant"
               type="text"
               placeholder="e.g. Zomato"
               className="input-premium pl-10"
@@ -199,10 +200,10 @@ export default function ExpenseForm({ onAdded, editingExpense, onEditComplete })
           </div>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5">Date</label>
+          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5" htmlFor="exp-date">Date</label>
           <div className="relative">
             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
+            <input id="exp-date"
               type="date"
               className="input-premium pl-10"
               value={form.date}
@@ -215,10 +216,10 @@ export default function ExpenseForm({ onAdded, editingExpense, onEditComplete })
 
       {/* Payment Method */}
       <div>
-        <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5">Payment Method</label>
+        <label className="block text-xs font-semibold text-slate-500 uppercase mb-1.5" htmlFor="exp-payment">Payment Method</label>
         <div className="relative">
           <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-          <select
+          <select id="exp-payment"
             className="input-premium pl-10 appearance-none"
             value={form.payment_method}
             onChange={(e) => setForm({ ...form, payment_method: e.target.value })}

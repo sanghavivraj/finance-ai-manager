@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { formatINR } from '../utils/currency.js';
-
-const COLORS = ['#8b5cf6', '#14b8a6', '#f59e0b', '#ef4444', '#6366f1', '#ec4899', '#06b6d4'];
+import { categoryColor } from '../utils/categories.js';
+import { useTheme } from '../context/ThemeContext.jsx';
 
 const getEmoji = (name) => {
   if (!name) return '💵';
@@ -20,6 +20,7 @@ const getEmoji = (name) => {
 // --- INTERACTIVE DONUT CHART WITH CUSTOM LEGEND ---
 export function DonutChart({ data, onSliceClick }) {
   const [activeIndex, setActiveIndex] = useState(null);
+  const { theme } = useTheme();
 
   const onPieEnter = (_, index) => setActiveIndex(index);
   const onPieLeave = () => setActiveIndex(null);
@@ -52,7 +53,7 @@ export function DonutChart({ data, onSliceClick }) {
               {validData.map((entry, index) => (
                 <Cell 
                   key={`cell-${index}`} 
-                  fill={COLORS[index % COLORS.length]} 
+                  fill={categoryColor(entry.name, theme)} 
                   stroke="none"
                   opacity={activeIndex === null || activeIndex === index ? 1 : 0.4}
                 />
@@ -113,7 +114,7 @@ export function DonutChart({ data, onSliceClick }) {
             >
               <div 
                 className="w-3 h-3 rounded-full flex-shrink-0" 
-                style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                style={{ backgroundColor: categoryColor(entry.name, theme) }}
               />
               <span className="text-lg">{getEmoji(entry.name)}</span>
               <div className="flex-1 min-w-0">
@@ -130,6 +131,8 @@ export function DonutChart({ data, onSliceClick }) {
 
 // --- HORIZONTAL TREND BAR CHART ---
 export function TrendBar({ data }) {
+  const { isDark } = useTheme();
+  const grid = isDark ? '#2c2c2a' : '#e8e7e3', tick = isDark ? '#aaa9a1' : '#6b6a64';
   const formattedData = data.map(item => {
     const date = new Date(item.m + '-01');
     const monthName = date.toLocaleString('en', { month: 'short', year: '2-digit' });
@@ -143,13 +146,13 @@ export function TrendBar({ data }) {
   return (
     <ResponsiveContainer width="100%" height={260}>
       <BarChart layout="vertical" data={formattedData} margin={{ top: 0, right: 20, left: 10, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke={grid} horizontal={false} />
         <XAxis 
           type="number" 
           tickFormatter={(val) => `₹${val/1000}k`} 
           axisLine={false} 
           tickLine={false}
-          tick={{ fill: '#64748b', fontSize: 12 }}
+          tick={{ fill: tick, fontSize: 12 }}
         />
         <YAxis 
           dataKey="monthName" 
@@ -157,20 +160,21 @@ export function TrendBar({ data }) {
           width={60} 
           axisLine={false} 
           tickLine={false}
-          tick={{ fill: '#64748b', fontSize: 13, fontWeight: 500 }}
+          tick={{ fill: tick, fontSize: 13, fontWeight: 500 }}
         />
         <Tooltip 
           formatter={(value) => formatINR(value)}
           contentStyle={{ 
             borderRadius: '12px', 
             border: 'none', 
-            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-            backgroundColor: 'white'
+            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.25)',
+            backgroundColor: isDark ? '#232322' : 'white',
+            color: isDark ? '#f2f1ee' : '#161615'
           }}
         />
         <Bar 
           dataKey="total" 
-          fill="#8b5cf6" 
+          fill={isDark ? '#9085e9' : '#6250d6'} 
           radius={[0, 6, 6, 0]} 
           maxBarSize={30}
         />

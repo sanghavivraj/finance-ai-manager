@@ -2,20 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../services/api.js';
 import ExpenseForm from '../components/ExpenseForm.jsx';
-import {
-  Trash2,
-  Edit2,
-  Plus,
-  Search,
-  Receipt,
-  X,
-  Calendar,
-  CreditCard,
-  Tag,
-  ArrowDownRight,
-  Filter,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { Trash2, Edit2, Plus, Search, Receipt, X, Calendar, Tag, Filter, SlidersHorizontal } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 
@@ -53,7 +40,7 @@ export default function Expenses() {
     // 1. Background Polling Interval (every 4 seconds)
     const interval = setInterval(() => {
       load(true);
-    }, 4000);
+    }, 15000);
 
     // 2. Window Focus Re-fetch (instant refresh when returning from Telegram/other apps)
     const handleFocus = () => {
@@ -222,6 +209,7 @@ export default function Expenses() {
             <input
               type="text"
               placeholder="Search by merchant, note, or category..."
+              aria-label="Search expenses"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-primary-500 focus:bg-white focus:ring-2 focus:ring-primary-100 transition"
@@ -244,18 +232,18 @@ export default function Expenses() {
             <span>•</span>
             {isTransferCategory(selectedCategory) ? (
               <span>
-                Asset Allocation: <strong className="text-emerald-600 font-bold">+₹{totalAssetTransfers.toLocaleString()}</strong>
+                Asset Allocation: <strong className="text-emerald-600 font-bold">+₹{totalAssetTransfers.toLocaleString('en-IN')}</strong>
               </span>
             ) : (
               <>
                 <span>
-                  Living Outflow: <strong className="text-red-600 font-bold">-₹{totalLivingOutflow.toLocaleString()}</strong>
+                  Living Outflow: <strong className="text-red-600 font-bold">-₹{totalLivingOutflow.toLocaleString('en-IN')}</strong>
                 </span>
                 {totalAssetTransfers > 0 && (
                   <>
                     <span>•</span>
                     <span>
-                      Vault Transfer: <strong className="text-emerald-600 font-bold">+₹{totalAssetTransfers.toLocaleString()}</strong>
+                      Vault Transfer: <strong className="text-emerald-600 font-bold">+₹{totalAssetTransfers.toLocaleString('en-IN')}</strong>
                     </span>
                   </>
                 )}
@@ -369,7 +357,7 @@ export default function Expenses() {
                       {isAsset ? (
                         <div>
                           <div className="text-base font-extrabold text-emerald-600 tracking-tight">
-                            +₹{parseFloat(e.amount).toLocaleString()}
+                            +₹{parseFloat(e.amount).toLocaleString('en-IN')}
                           </div>
                           <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.5 rounded-md inline-block mt-0.5">
                             Vault Saved
@@ -377,24 +365,26 @@ export default function Expenses() {
                         </div>
                       ) : (
                         <div className="text-base font-extrabold text-red-600 tracking-tight">
-                          -₹{parseFloat(e.amount).toLocaleString()}
+                          -₹{parseFloat(e.amount).toLocaleString('en-IN')}
                         </div>
                       )}
                     </div>
 
                     {/* Action buttons (Appear on row hover) */}
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+                    <div className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1">
                       <button
                         onClick={(evt) => handleEdit(e, evt)}
                         title="Edit Expense"
-                        className="p-1.5 rounded-xl text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition"
+                        aria-label="Edit expense"
+                        className="p-2.5 rounded-xl text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition"
                       >
                         <Edit2 size={16} />
                       </button>
                       <button
                         onClick={(evt) => handleDeleteClick(e, evt)}
                         title="Delete Expense"
-                        className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        aria-label="Delete expense"
+                        className="p-2.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -443,7 +433,7 @@ export default function Expenses() {
         title="Delete Expense"
         message={
           expenseToDelete
-            ? `Are you sure you want to delete "${expenseToDelete.description || 'this expense'}" for ₹${parseFloat(expenseToDelete.amount || 0).toLocaleString()}? This action cannot be undone.`
+            ? `Are you sure you want to delete "${expenseToDelete.description || 'this expense'}" for ₹${parseFloat(expenseToDelete.amount || 0).toLocaleString('en-IN')}? This action cannot be undone.`
             : ''
         }
         confirmText="Delete Expense"

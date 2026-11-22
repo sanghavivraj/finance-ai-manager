@@ -1,4 +1,6 @@
 import { pool } from '../config/db.js';
+import { ensureMonthSetup } from '../utils/monthRollover.js';
+import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
 import { calculatePersonalizedBudget, autoRebalance } from '../ai/budgetEngine.js';
 import { getCurrentMonthTotalIncome } from '../utils/incomeCalculator.js';
 import { callGemini, extractJSON, isAIConfigured } from '../ai/geminiClient.js';
@@ -8,7 +10,10 @@ import { callGemini, extractJSON, isAIConfigured } from '../ai/geminiClient.js';
 export const list = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const { month, year } = req.query;
+    await ensureMonthSetup(userId);
+    const today = new Date();
+    const month = parseInt(req.query.month, 10) || today.getMonth() + 1;
+    const year = parseInt(req.query.year, 10) || today.getFullYear();
 
     // Get budgets
     const { rows: budgetRows } = await pool.query(
@@ -68,13 +73,12 @@ export const update = async (req, res, next) => {
     const { amount } = req.body;
     
     // Validate amount
-    if (!amount || isNaN(amount) || parseFloat(amount) <= 0) {
-      return res.status(400).json({ error: 'Amount must be a positive number' });
-    }
+    const numAmount = parseAmount(amount);
+    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
     
     await pool.query(
       `UPDATE budgets SET amount=$1, is_ai_generated=false WHERE id=$2 AND user_id=$3`,
-      [amount, id, req.user.id]
+      [numAmount, id, req.user.id]
     );
     res.json({ success: true });
   } catch (e) { next(e); }
@@ -470,6 +474,9 @@ export const marketEstimate = async (req, res, next) => {
 
     const itemQuery = item.trim();
     const customPrice = parseFloat(price || 0);
+    if (!(customPrice >= 0) || customPrice > 1e9) {
+      return res.status(400).json({ error: 'Price must be a positive number' });
+    }
 
     const {
       matchedRule,
@@ -482,6 +489,11 @@ export const marketEstimate = async (req, res, next) => {
       floorWarning,
       resolvedClarification,
     } = resolveMarketFloor(itemQuery, customPrice);
+
+    // Unknown item and no price given: we have no real basis for an estimate, so don't invent one.
+    if (!matchedRule && customPrice <= 0) {
+      return res.status(400).json({ error: "We don't have price data for that item. Enter the price you're considering and we'll find alternatives." });
+    }
 
     if (!isAIConfigured()) {
       return res.status(500).json({ error: 'Gemini API key is not configured on the server.' });

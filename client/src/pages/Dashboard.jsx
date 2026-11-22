@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import api from '../services/api.js';
-import { TrendingDown, PiggyBank, Sparkles, Heart, MessageSquare, AlertCircle, Scale, Target, CheckCircle2 } from 'lucide-react';
+import { TrendingDown, PiggyBank, Sparkles, Heart, MessageSquare } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 import { DonutChart } from '../components/Charts.jsx';
 import Drawer from '../components/Drawer.jsx';
-import SankeyChart from '../components/SankeyChart.jsx';
+import FlowChart from '../components/FlowChart.jsx';
+import PumpChart from '../components/PumpChart.jsx';
 import ProactiveInsights from '../components/ProactiveInsights.jsx';
 import WhatChanged from '../components/WhatChanged.jsx';
 import GoalIntelligence from '../components/GoalIntelligence.jsx';
 import AskYourMoney from '../components/AskYourMoney.jsx';
+import OnboardingChecklist from '../components/OnboardingChecklist.jsx';
 
 export default function Dashboard() {
   const [d, setD] = useState(null);
@@ -19,7 +21,8 @@ export default function Dashboard() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerData, setDrawerData] = useState({ title: '', merchants: [], loading: false });
   const [askAIOpen, setAskAIOpen] = useState(false);
-  const [activeAITab, setActiveAITab] = useState('insights'); // 'insights' | 'changed' | 'goals'
+  const [chartMode, setChartModeState] = useState(() => { try { return localStorage.getItem('chartMode') === 'pump' ? 'pump' : 'flow'; } catch { return 'flow'; } });
+  const setChartMode = (m) => { setChartModeState(m); try { localStorage.setItem('chartMode', m); } catch { /* ignore */ } };
 
   const load = async (silent = false) => {
     try {
@@ -65,7 +68,7 @@ export default function Dashboard() {
 
     const interval = setInterval(() => {
       load(true);
-    }, 4000);
+    }, 15000);
 
     const handleFocus = () => {
       load(true);
@@ -116,8 +119,11 @@ export default function Dashboard() {
   const totalSaved = savingsCategory.reduce((sum, s) => sum + parseFloat(s.spent || 0), 0);
   const savingsRate = totalIncome > 0 ? (totalSaved / totalIncome) * 100 : 0;
 
+  const isNewUser = totalIncome === 0 && totalLivingSpent === 0 && totalSaved === 0;
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6 p-4 md:p-8 max-w-7xl mx-auto">
+      {isNewUser && <OnboardingChecklist />}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-100">
         <div>
@@ -137,11 +143,6 @@ export default function Dashboard() {
             <MessageSquare size={16} />
             <span>Ask Your Money</span>
           </motion.button>
-
-          <div className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-primary-50 to-accent-50 border border-primary-200/50 rounded-2xl">
-            <Sparkles className="text-primary-600" size={16} />
-            <span className="font-bold text-primary-700 text-xs">AI Active</span>
-          </div>
         </div>
       </div>
 
@@ -188,9 +189,9 @@ export default function Dashboard() {
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Financial Health</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-0.5">{health?.score || 0}/100</div>
+              <div className="text-2xl font-extrabold text-slate-900 mt-0.5">{isNewUser ? '—' : `${health?.score || 0}/100`}</div>
               <div className="text-xs font-semibold text-primary-700 mt-0.5">
-                {health?.score > 70 ? '🌟 Excellent Standing' : health?.score > 40 ? '⚖️ Balanced Condition' : '📈 Room to Optimize'}
+                {isNewUser ? 'Add income & expenses to see your score' : health?.score > 70 ? '🌟 Excellent Standing' : health?.score > 40 ? '⚖️ Balanced Condition' : '📈 Room to Optimize'}
               </div>
             </div>
           </div>
@@ -200,19 +201,41 @@ export default function Dashboard() {
       {/* Row 2: Money Flow Sankey (Hero Flow Visualizer) */}
       {sankeyData && (
         <div className="glass-card p-5 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
               <h3 className="text-lg sm:text-xl font-bold text-slate-800">Monthly Money Flow</h3>
-              <p className="text-xs text-slate-500">Live flow from income to assets and itemized expenses</p>
+              <p className="text-xs text-slate-500">{chartMode === 'pump' ? 'Your income tank and what each category pumped out of it' : 'Live flow from income to assets and itemized expenses'}</p>
+            </div>
+            <div className="inline-flex bg-slate-100 rounded-xl p-0.5" role="group" aria-label="Chart style">
+              {[['flow', 'Flow'], ['pump', '⛽ Pump']].map(([m, label]) => (
+                <button key={m} onClick={() => setChartMode(m)} aria-pressed={chartMode === m}
+                  className={`px-3.5 py-1.5 rounded-[10px] text-sm font-semibold transition-colors ${chartMode === m ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
-          <SankeyChart 
-            data={sankeyData} 
-            onCategoryClick={(category) => {
-              const budget = d.budgets?.find(b => (b.category_name || b.name) === category.name);
-              if (budget) handleSliceClick({ id: budget.category_id, name: category.name });
-            }}
-          />
+          {chartMode === 'pump' ? (
+            <PumpChart
+              income={totalIncome}
+              left={parseFloat(d.remaining || 0)}
+              spentTotal={totalLivingSpent}
+              spending={d.spending || []}
+              budgets={d.budgets || []}
+              refreshKey={d}
+              onMore={(c) => handleSliceClick({ id: c.id, name: c.name })}
+            />
+          ) : (
+            <FlowChart
+              income={totalIncome}
+              left={parseFloat(d.remaining || 0)}
+              spentTotal={totalLivingSpent}
+              spending={d.spending || []}
+              budgets={d.budgets || []}
+              refreshKey={d}
+              onMore={(c) => handleSliceClick({ id: c.id, name: c.name })}
+            />
+          )}
         </div>
       )}
 
@@ -237,98 +260,18 @@ export default function Dashboard() {
 
         {/* Right Column (7 Cols): Modern Streamlined AI Intelligence Hub with Tabs */}
         <div className="lg:col-span-7 glass-card p-5 sm:p-6 space-y-4">
-          {/* Tab Navigation */}
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <Sparkles size={18} className="text-primary-600" />
-              <h3 className="text-lg font-bold text-slate-800">AI Intelligence Hub</h3>
-            </div>
-
-            <div className="flex items-center bg-slate-100/90 p-1 rounded-xl">
-              <button
-                onClick={() => setActiveAITab('insights')}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
-                  activeAITab === 'insights'
-                    ? 'bg-white text-primary-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Insights & Alerts
-              </button>
-              <button
-                onClick={() => setActiveAITab('changed')}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
-                  activeAITab === 'changed'
-                    ? 'bg-white text-primary-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                What Changed
-              </button>
-              <button
-                onClick={() => setActiveAITab('goals')}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
-                  activeAITab === 'goals'
-                    ? 'bg-white text-primary-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Goal Pacing
-              </button>
-            </div>
+          <div className="flex items-center gap-1.5 pb-3 border-b border-slate-100">
+            <Sparkles size={18} className="text-primary-600" />
+            <h3 className="text-lg font-bold text-slate-800">Insights</h3>
           </div>
 
-          {/* Active Tab Content (Clean & Lightweight) */}
-          <AnimatePresence mode="wait">
-            {activeAITab === 'insights' && (
-              <motion.div
-                key="insights"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.15 }}
-              >
-                <ProactiveInsights />
-              </motion.div>
-            )}
-
-            {activeAITab === 'changed' && (
-              <motion.div
-                key="changed"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.15 }}
-              >
-                <WhatChanged />
-              </motion.div>
-            )}
-
-            {activeAITab === 'goals' && (
-              <motion.div
-                key="goals"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.15 }}
-              >
-                <GoalIntelligence />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className="space-y-6">
+            <section aria-label="Alerts"><ProactiveInsights /></section>
+            <section aria-label="What changed"><WhatChanged /></section>
+            <section aria-label="Goal pacing"><GoalIntelligence /></section>
+          </div>
         </div>
       </div>
-
-      {/* Floating Action Button (FAB) for AI Copilot */}
-      <motion.button
-        whileHover={{ scale: 1.06 }}
-        whileTap={{ scale: 0.94 }}
-        onClick={() => setAskAIOpen(true)}
-        className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-primary-600 via-accent-600 to-primary-600 text-white font-bold text-sm rounded-full shadow-xl hover:shadow-primary-500/30 border border-white/20 cursor-pointer"
-      >
-        <Sparkles size={18} className="animate-pulse" />
-        <span>Ask AI Copilot</span>
-      </motion.button>
 
       {/* Ask Your Money Modal */}
       <AskYourMoney isOpen={askAIOpen} onClose={() => setAskAIOpen(false)} />

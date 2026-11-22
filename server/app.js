@@ -27,16 +27,21 @@ app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '10mb' })); // receipt photos are sent as base64
 
 // Rate limits: strict on credential endpoints, looser on AI (costly) endpoints
-const authLimiter = rateLimit({
+const makeAuthLimiter = (max, extra = {}) => rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many attempts. Please try again later.' },
+  ...extra,
 });
+// Login: only failed attempts count, so normal use never gets locked out
+const loginLimiter = makeAuthLimiter(20, { skipSuccessfulRequests: true });
+const registerLimiter = makeAuthLimiter(20);
+const resetLimiter = makeAuthLimiter(10);
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 20,
+  max: 60, // AI answers are cached server-side, so this mainly stops abuse
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many AI requests. Please slow down.' },
@@ -44,10 +49,10 @@ const aiLimiter = rateLimit({
 
 app.get('/api/health', (_, res) => res.json({ ok: true }));
 
-app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/register', authLimiter);
-app.use('/api/auth/forgot-password', authLimiter);
-app.use('/api/auth/reset-password', authLimiter);
+app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth/register', registerLimiter);
+app.use('/api/auth/forgot-password', resetLimiter);
+app.use('/api/auth/reset-password', resetLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/incomes', incomeRoutes);
@@ -59,10 +64,20 @@ app.use('/api/goals', goalRoutes);
 app.use('/api/dna', dnaRoutes);
 app.use('/api/peer', peerRoutes);
 app.use('/api/ai', aiLimiter, aiRoutes);
-app.use('/api', aiLimiter, aiRoutes);
 
 // Central error handler: never leak internals (SQL errors etc.) in production
 app.use((err, req, res, next) => {
+  // Bad client input is a 400, not a 500 (and never leaks raw DB text)
+  const PG_BAD_INPUT = ['22P02', '22003', '22007', '22008', '23502', '23503', '23514', '22001'];
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON body' });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request is too large' });
+  }
+  if (PG_BAD_INPUT.includes(err.code)) {
+    return res.status(400).json({ error: 'Invalid input. Please check the values you entered.' });
+  }
   console.error(err);
   const status = err.status || 500;
   const message =

@@ -1,9 +1,11 @@
 import { pool } from '../config/db.js';
+import { ensureMonthSetup } from '../utils/monthRollover.js';
 import { getHealthScore } from './health.controller.js';
 
 export const summary = async (req, res, next) => {
   try {
     const userId = req.user.id;
+    await ensureMonthSetup(userId);
     const now = new Date();
     const currentMonth = now.getMonth() + 1;
     const currentYear = now.getFullYear();
@@ -53,7 +55,11 @@ export const summary = async (req, res, next) => {
     
     const totalBudget = budgetRows.reduce((sum, b) => sum + parseFloat(b.amount), 0);
     const remaining = totalIncome - totalExpenses - totalSavings;
-    const budgetUsage = totalBudget > 0 ? (totalExpenses / totalBudget) * 100 : 0;
+    // Living expenses vs living budgets only (Savings/Investments are transfers, not spending)
+    const livingBudget = budgetRows
+      .filter(b => !['savings', 'investments'].includes((b.category_name || '').toLowerCase()))
+      .reduce((sum, b) => sum + parseFloat(b.amount), 0);
+    const budgetUsage = livingBudget > 0 ? (totalExpenses / livingBudget) * 100 : 0;
 
     // ✅ 4. Get ACTUAL SPENDING per category (LIVE data!)
     const { rows: spendingRows } = await pool.query(

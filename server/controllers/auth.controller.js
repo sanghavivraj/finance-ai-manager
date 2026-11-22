@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { pool } from '../config/db.js';
 import bot from '../telegramBot.js';
+import { sendMail } from '../utils/mailer.js';
 
 const getJwtSecret = () => {
   const secret = process.env.JWT_SECRET;
@@ -35,7 +36,7 @@ export const register = async (req, res, next) => {
       `INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING id, name, email`,
       [name.trim(), email.trim().toLowerCase(), hash]
     );
-    const token = jwt.sign({ id: rows[0].id }, getJwtSecret(), { expiresIn: '30d' });
+    const token = jwt.sign({ id: rows[0].id }, getJwtSecret(), { expiresIn: '7d' });
     res.json({ token, user: rows[0] });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'An account with this email already exists' });
@@ -60,8 +61,14 @@ export const login = async (req, res, next) => {
     if (!rows[0]) return res.status(401).json({ error: 'Invalid credentials' });
     const ok = await bcrypt.compare(password, rows[0].password_hash);
     if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
-    const token = jwt.sign({ id: rows[0].id }, getJwtSecret(), { expiresIn: '30d' });
-    const { password_hash, ...user } = rows[0];
+    const token = jwt.sign({ id: rows[0].id }, getJwtSecret(), { expiresIn: '7d' });
+    const u = rows[0];
+    // Only expose safe fields (never reset/link code hashes, telegram ids, etc.)
+    const user = {
+      id: u.id, name: u.name, email: u.email,
+      monthly_income: u.monthly_income, auto_rebalance: u.auto_rebalance,
+      telegram_linked: u.telegram_id != null,
+    };
     res.json({ token, user });
   } catch (e) { next(e); }
 };
@@ -90,9 +97,9 @@ export const forgotPassword = async (req, res, next) => {
       [email]
     );
 
-    if (rows.length === 0) {
-      return res.json({ message: 'If an account with that email exists, a password reset code has been generated.' });
-    }
+    // Same response whether or not the account exists (prevents account enumeration)
+    const GENERIC = { message: 'If an account with that email exists, a 6-digit reset code has been sent to its email and linked Telegram (if any). The code is valid for 15 minutes.' };
+    if (rows.length === 0) return res.json(GENERIC);
 
     const user = rows[0];
     const resetCode = crypto.randomInt(100000, 1000000).toString(); // CSPRNG 6-digit OTP
@@ -119,15 +126,18 @@ export const forgotPassword = async (req, res, next) => {
       }
     }
 
-    // Only expose OTP in dev AND only via console — never in HTTP response
+    // Email delivery works for everyone (Telegram is optional)
+    await sendMail(
+      user.email,
+      'Your FinanceAI password reset code',
+      `Hello ${user.name},\n\nYour 6-digit password reset code is: ${resetCode}\n\nIt expires in 15 minutes. If you did not request this, you can ignore this email.`
+    );
+
+    // Dev only: print the code to the server console (never in the HTTP response)
     if (process.env.NODE_ENV !== 'production') {
-      console.log(`[DEV] Reset code for ${email}: ${resetCode}`);
+      console.log(`[DEV] Reset code for ${user.email}: ${resetCode}`);
     }
-    res.json({
-      message: user.telegram_id
-        ? 'A 6-digit verification code has been sent to your Telegram!'
-        : 'Reset code generated. Link your Telegram account for direct OTP notifications.',
-    });
+    res.json(GENERIC);
   } catch (e) {
     next(e);
   }

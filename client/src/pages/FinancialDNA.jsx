@@ -237,7 +237,7 @@ export default function FinancialDNA() {
                 <h2 className="text-2xl font-black text-white tracking-tight">
                   {archetype.title}
                 </h2>
-                <p className="text-slate-400 text-xs">{archetype.keyTrait}</p>
+                <p className="text-slate-300 text-xs">{archetype.keyTrait}</p>
               </div>
             </div>
 
@@ -249,14 +249,14 @@ export default function FinancialDNA() {
           {/* 2 Essential Stats Only */}
           <div className="grid grid-cols-2 gap-3 md:w-72 shrink-0">
             <div className="p-4 rounded-2xl bg-slate-800/90 border border-slate-700/60 backdrop-blur text-center">
-              <div className="text-xs text-slate-400 font-medium">Weekend Spend %</div>
+              <div className="text-xs text-slate-300 font-medium">Weekend Spend %</div>
               <div className="text-2xl font-black text-amber-400 mt-1">
                 {metrics?.weekendRatio ?? 0}%
               </div>
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-800/90 border border-slate-700/60 backdrop-blur text-center">
-              <div className="text-xs text-slate-400 font-medium">Savings Rate</div>
+              <div className="text-xs text-slate-300 font-medium">Savings Rate</div>
               <div className={`text-2xl font-black mt-1 ${(metrics?.savingsRate ?? 0) >= 20 ? 'text-emerald-400' : 'text-amber-400'}`}>
                 {metrics?.savingsRate ?? 0}%
               </div>
@@ -277,7 +277,7 @@ export default function FinancialDNA() {
             <div>
               <span className="font-bold text-rose-900 text-sm">Cooling-Off Advice</span>
               <p className="text-rose-700 text-xs mt-0.5">
-                Wait 24 hours before making impulse purchases over ₹{coolingOffAlert.threshold?.toLocaleString()}.
+                Wait 24 hours before making impulse purchases over ₹{coolingOffAlert.threshold?.toLocaleString('en-IN')}.
               </p>
             </div>
           </div>
@@ -318,7 +318,7 @@ export default function FinancialDNA() {
             </svg>
             <div className="absolute flex flex-col items-center justify-center text-center">
               <span className="text-3xl font-black text-slate-800">{overallScore}</span>
-              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Out of 100</span>
+              <span className="text-[10px] text-slate-300 font-bold uppercase tracking-wider">Out of 100</span>
             </div>
           </div>
 

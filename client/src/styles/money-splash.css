@@ -1,0 +1,36 @@
+/* "Coin Drop" splash: a bright, colourful overlay (matches the light app, unlike a dark intro). */
+.cd {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 15% 20%, rgba(139, 92, 246, 0.22), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(20, 184, 166, 0.22), transparent 45%),
+    radial-gradient(circle at 80% 15%, rgba(245, 181, 68, 0.2), transparent 40%),
+    #fbfaff;
+  opacity: 0;
+  transition: opacity 350ms ease;
+}
+.cd.is-in { opacity: 1; }
+.cd.is-leaving { opacity: 0; transition: opacity 500ms ease; pointer-events: none; }
+
+.cd-stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+
+.cd-word { margin-top: 6px; display: flex; font: 800 64px/1.1 Inter, system-ui, sans-serif; letter-spacing: -0.03em; color: #1b1340; }
+.cd-word span { display: inline-block; }
+.cd-word .cd-ai { color: #14b8a6; }
+
+.cd-title { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: center; font: 600 26px/1.4 Inter, system-ui, sans-serif; color: #4b3f9e; }
+.cd-mask { display: inline-block; overflow: hidden; }
+.cd-mask > span { display: inline-block; }
+.cd-sub { margin-top: 4px; font: 500 16px Inter, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #0f766e; }
+
+.cd-hint { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font: 500 13px Inter, system-ui, sans-serif; color: rgba(27, 19, 64, 0.4); }
+
+@media (max-width: 520px) {
+  .cd-word { font-size: 46px; }
+  .cd-title { font-size: 20px; }
+  .cd svg { width: 230px; height: 230px; }
+}
