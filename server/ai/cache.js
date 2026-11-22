@@ -12,3 +12,8 @@ export const cached = async (key, ttlMs, producer) => {
 };
 
 export const clearCache = () => store.clear();
+
+/** Forget every cached AI answer that belongs to this user (call after any change to their money data). */
+export const invalidateUser = (userId) => {
+  for (const k of [...store.keys()]) if (k.endsWith(`:${userId}`)) store.delete(k);
+};

@@ -18,7 +18,10 @@ class ContextBuilder {
         remaining: budget.amount - budget.spent
       })),
       healthScore: financialContext.healthScore,
-      expenseHistory: financialContext.expenseHistory,
+      // Totals per category and month only: the raw ledger is never sent to the AI provider
+      monthlySpendByCategory: Object.entries((financialContext.expenseHistory || []).reduce((acc, e) => {
+        const k = `${e.category}|${e.month}`; acc[k] = (acc[k] || 0) + parseFloat(e.amount || 0); return acc;
+      }, {})).map(([k, total]) => { const [category, month] = k.split('|'); return { category, month: Number(month), total: Math.round(total) }; }),
       goals: (financialContext.goals || []).map(goal => ({
         id: goal.id,
         name: goal.name || 'Savings Goal',

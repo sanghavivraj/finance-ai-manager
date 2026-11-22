@@ -9,7 +9,9 @@
     "test": "vitest run",
     "lint": "echo 'Lint script not implemented'",
     "validate": "node --check index.js && node --check app.js",
-    "test:integration": "node scripts/integration.mjs"
+    "test:integration": "node scripts/integration.mjs",
+    "test:e2e": "node scripts/e2e-api.mjs",
+    "test:strict": "node scripts/strict-check.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.23.0",
@@ -25,7 +27,8 @@
     "jsonwebtoken": "^9.0.2",
     "node-telegram-bot-api": "^1.2.0",
     "nodemailer": "^10.6.1",
-    "pg": "^8.12.0"
+    "pg": "^8.12.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "nodemon": "^3.1.4",

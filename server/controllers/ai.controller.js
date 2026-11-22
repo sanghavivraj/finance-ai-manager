@@ -1,11 +1,12 @@
-import AskYourMoney from '../ai/askYourMoney.js';
+import { askMoney as ask } from '../ai/ask.js';
+import { confirmAction } from '../ai/actions.js';
+import { detectRecurring } from '../services/recurring.js';
 import ProactiveInsight from '../ai/proactiveInsight.js';
 import GoalIntelligence from '../ai/goalIntelligence.js';
 import WhatChanged from '../ai/whatChanged.js';
 import { cached } from '../ai/cache.js';
 
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
-const MAX_QUESTION_LENGTH = 500;
 
 // Surface real failures (503) instead of faking a success response
 const fail = (res, label, e) => {
@@ -13,20 +14,38 @@ const fail = (res, label, e) => {
   return res.status(503).json({ error: 'AI service is temporarily unavailable. Please try again shortly.' });
 };
 
+// Per-user daily cap so one account cannot run up the AI bill (resets at midnight server time)
+const asks = new Map();
+const DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 150;
+const underDailyLimit = (userId) => {
+  const day = new Date().toDateString();
+  const e = asks.get(userId);
+  if (!e || e.day !== day) { asks.set(userId, { day, n: 1 }); return true; }
+  if (e.n >= DAILY_LIMIT) return false;
+  e.n += 1; return true;
+};
+
 export const askMoney = async (req, res) => {
   try {
-    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
-    if (!question) return res.status(400).json({ error: 'Question is required' });
-    if (question.length > MAX_QUESTION_LENGTH) {
-      return res.status(400).json({ error: `Question must be under ${MAX_QUESTION_LENGTH} characters` });
-    }
-    const rawAnswer = await new AskYourMoney(req.user.id).ask(question);
-    const textAnswer = typeof rawAnswer === 'string' ? rawAnswer : (rawAnswer?.explanation || JSON.stringify(rawAnswer));
-    const cleanAnswer = textAnswer.replace(/\$([0-9,.]+)/g, '₹$1').replace(/\$/g, '₹');
-    res.json({ answer: cleanAnswer });
+    const { question, history } = req.body;                 // validated by validation/schemas.js
+    if (!underDailyLimit(req.user.id)) return res.status(429).json({ error: `You have reached today's limit of ${DAILY_LIMIT} AI questions. Try again tomorrow.` });
+    res.json(await ask(req.user.id, question, history || []));
   } catch (e) {
     fail(res, 'AskYourMoney', e);
   }
+};
+
+export const confirmProposal = async (req, res, next) => {
+  try {
+    res.json(await confirmAction(req.user.id, req.body.proposal));
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+};
+
+export const recurringPayments = async (req, res, next) => {
+  try { res.json(await detectRecurring(req.user.id)); } catch (e) { next(e); }
 };
 
 export const proactiveInsights = async (req, res) => {

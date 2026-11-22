@@ -1,5 +1,7 @@
 import { pool, withTx } from '../config/db.js';
 import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
+import { createExpense, isAssetName, resolveGoalId, adjustGoal, createVaultGoal } from '../services/ledger.js';
+import { rememberMerchant, suggestCategory } from '../services/merchantMemory.js';
 import { autoRebalance } from '../ai/budgetEngine.js';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
@@ -53,12 +55,18 @@ export const scanReceipt = async (req, res, next) => {
   try {
     const { imageBase64, mimeType = 'image/jpeg' } = req.body;
 
-    if (!imageBase64) {
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
       return res.status(400).json({ error: 'Image data is required.' });
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Please upload a JPG, PNG or WebP photo.' });
+    }
+    if (imageBase64.length > 8 * 1024 * 1024) {
+      return res.status(413).json({ error: 'That photo is too large. Please use a smaller one.' });
     }
 
     if (!process.env.GEMINI_API_KEY) {
-      return res.status(500).json({ error: 'GEMINI_API_KEY is missing in server configuration.' });
+      return res.status(503).json({ error: 'Receipt scanning is not set up on this server.' });
     }
 
     const prompt = `You are a financial receipt parser. Extract expense information from this image.
@@ -69,12 +77,12 @@ CATEGORIZATION RULES:
 - "Shopping": MUST be used for clothes, fashion brands (Zara, H&M, Nike, Uniqlo, Myntra, Amazon, Flipkart, Westside, Snitch, etc.), shoes, electronics, apparel, e-commerce, and retail stores.
 - "Food": Groceries, dining, cafes, restaurants, Swiggy, Zomato, food items, drinks, snacks.
 - "Entertainment": Movies, streaming, events, gaming.
-- "Health": Pharmacy, gym, medicines, hospital, doctor.
+- Pharmacy, gym, medicines, hospital and doctor visits go under "Bills" (there is no separate Health category).
 
 Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exact keys:
 {
   "amount": number (total transaction amount),
-  "category": string (must be one of: Food, Shopping, Transport, Bills, Entertainment, Health, Savings, Investments),
+  "category": string (must be one of: Food, Shopping, Transport, Bills, Entertainment, Savings, Investments),
   "merchant": string or null (store, trust, or vendor name e.g. "Shell", "Zara", "McDonald's"),
   "note": string (short summary of items or description),
   "date": string (YYYY-MM-DD or today's date)
@@ -93,15 +101,16 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
     const rawText = geminiRes.text || geminiRes.response?.text() || '{}';
     const parsed = sanitizeAndParseJson(rawText);
 
-    if (!parsed.amount || isNaN(parsed.amount)) {
+    const amount = parseAmount(parsed.amount);
+    if (amount === null) {
       return res.status(422).json({ error: 'Could not clearly identify total amount from receipt photo.' });
     }
-
-    const amount = parseFloat(parsed.amount);
     const categoryName = parsed.category || 'Shopping';
     const merchant = parsed.merchant && parsed.merchant !== 'N/A' && parsed.merchant !== 'Receipt OCR' ? parsed.merchant : null;
     const note = parsed.note && parsed.note !== 'Scanned Receipt' ? parsed.note : (merchant || categoryName);
-    const date = parsed.date || new Date().toISOString().split('T')[0];
+    // The model sometimes invents a date: only trust a real, non-future one
+    const parsedDate = parsed.date ? parseDate(parsed.date) : null;
+    const date = parsedDate ? String(parsed.date).slice(0, 10) : new Date().toISOString().split('T')[0];
 
     // Find category ID
     const { rows: categories } = await pool.query(
@@ -110,6 +119,9 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
       [req.user.id]
     );
     let matchedCat = categories.find(c => c.name.toLowerCase() === categoryName.toLowerCase());
+    // What this user has done before with this merchant beats the AI's guess
+    const learned = merchant ? await suggestCategory(req.user.id, merchant) : null;
+    if (learned) matchedCat = categories.find(c => c.id === learned.category_id) || matchedCat;
     if (!matchedCat) {
       matchedCat = categories.find(c => c.name.toLowerCase() === 'shopping') || categories[0];
     }
@@ -125,100 +137,14 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
     });
   } catch (err) {
     console.error('Scan receipt controller error:', err);
-    res.status(500).json({ error: err.message || 'Failed to analyze receipt.' });
+    res.status(503).json({ error: 'Could not read that receipt right now. Please try again or enter it by hand.' });
   }
 };
 
 
-const isAssetName = (n) => ['savings', 'investments'].includes((n || '').toLowerCase());
-
-/** The goal a savings transaction feeds: the requested goal if it is the user's, else their oldest goal. */
-async function resolveGoalId(c, userId, requestedId) {
-  if (requestedId != null && Number.isInteger(Number(requestedId))) {
-    const { rows } = await c.query(`SELECT id FROM goals WHERE id=$1 AND user_id=$2`, [requestedId, userId]);
-    if (rows[0]) return rows[0].id;
-  }
-  const { rows } = await c.query(`SELECT id FROM goals WHERE user_id=$1 ORDER BY created_at ASC, id ASC LIMIT 1`, [userId]);
-  return rows[0]?.id ?? null;
-}
-
-async function adjustGoal(c, goalId, delta) {
-  await c.query(`UPDATE goals SET current_amount = GREATEST(0, current_amount + $1) WHERE id=$2`, [delta, goalId]);
-}
-
-async function createVaultGoal(c, userId, amount) {
-  const { rows } = await c.query(
-    `INSERT INTO goals (user_id, name, target_amount, current_amount, icon)
-     VALUES ($1, 'Emergency & Wealth Vault', 100000, $2, '🛡️') RETURNING id`,
-    [userId, amount]
-  );
-  return rows[0].id;
-}
-
 export const add = async (req, res, next) => {
   try {
-    const { category_id, amount, description, date, merchant, item_name, payment_method, mood, goal_id } = req.body;
-    const userId = req.user.id;
-    const numAmount = parseAmount(amount);
-    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
-    if (!Number.isInteger(Number(category_id))) return res.status(400).json({ error: 'A valid category is required' });
-    if (date && !parseDate(date)) return res.status(400).json({ error: 'Invalid or future date' });
-    const now = new Date(date || Date.now());
-    const month = now.getMonth() + 1, year = now.getFullYear();
-
-    // One transaction: expense + goal sync + budget rebalance succeed or fail together
-    const warning = await withTx(async (c) => {
-      const { rows: catInfo } = await c.query(`SELECT name FROM categories WHERE id=$1`, [category_id]);
-      if (!catInfo[0]) { const e = new Error('Unknown category'); e.status = 400; throw e; }
-      const catName = catInfo[0].name;
-      const isAssetTransfer = isAssetName(catName);
-
-      let linkedGoal = null;
-      if (isAssetTransfer) {
-        linkedGoal = await resolveGoalId(c, userId, goal_id);
-        if (linkedGoal === null) linkedGoal = await createVaultGoal(c, userId, 0);
-        await adjustGoal(c, linkedGoal, numAmount);
-      }
-
-      await c.query(
-        `INSERT INTO expenses (user_id, category_id, amount, description, date, merchant, item_name, payment_method, mood, goal_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [userId, category_id, numAmount, description, date || now, merchant || null, item_name || null, payment_method || null, mood || null, linkedGoal]
-      );
-
-      if (isAssetTransfer) return null;
-
-      const { rows: b } = await c.query(
-        `SELECT * FROM budgets WHERE user_id=$1 AND category_id=$2 AND month=$3 AND year=$4`,
-        [userId, category_id, month, year]
-      );
-      const { rows: spent } = await c.query(
-        `SELECT COALESCE(SUM(amount),0) as total FROM expenses
-         WHERE user_id=$1 AND category_id=$2 AND EXTRACT(MONTH FROM date)=$3 AND EXTRACT(YEAR FROM date)=$4`,
-        [userId, category_id, month, year]
-      );
-      const budget = b[0] ? parseFloat(b[0].amount) : 0;
-      const totalSpent = parseFloat(spent[0].total);
-      if (!(budget > 0 && totalSpent > budget)) return null;
-
-      const { rows: u } = await c.query(`SELECT auto_rebalance, monthly_income FROM users WHERE id=$1`, [userId]);
-      if (u[0]?.auto_rebalance) {
-        const { rows: all } = await c.query(
-          `SELECT b.id, b.amount, c.name FROM budgets b JOIN categories c ON c.id=b.category_id
-           WHERE b.user_id=$1 AND b.month=$2 AND b.year=$3`,
-          [userId, month, year]
-        );
-        const map = Object.fromEntries(all.map(x => [x.name, parseFloat(x.amount)]));
-        map[catName] = totalSpent;
-        const rebalanced = autoRebalance(map, catName, parseFloat(u[0].monthly_income));
-        for (const x of all) {
-          const v = Number(rebalanced[x.name]);
-          if (Number.isFinite(v) && v >= 0) await c.query(`UPDATE budgets SET amount=$1 WHERE id=$2`, [v, x.id]);
-        }
-      }
-      return { over: true, budget, spent: totalSpent, category_id };
-    });
-
+    const { warning } = await createExpense(req.user.id, req.body);
     res.json({ success: true, warning });
   } catch (e) { next(e); }
 };
@@ -260,7 +186,7 @@ export const getByCategory = async (req, res, next) => {
 export const remove = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    await withTx(async (c) => {
+    const found = await withTx(async (c) => {
       const { rows } = await c.query(
         `SELECT e.*, c.name as category_name FROM expenses e
          JOIN categories c ON c.id = e.category_id
@@ -268,13 +194,15 @@ export const remove = async (req, res, next) => {
         [req.params.id, userId]
       );
       const exp = rows[0];
-      if (!exp) return;
+      if (!exp) return false;
       if (isAssetName(exp.category_name)) {
         const goalId = exp.goal_id ?? await resolveGoalId(c, userId, null);
         if (goalId) await adjustGoal(c, goalId, -parseFloat(exp.amount));
       }
       await c.query(`DELETE FROM expenses WHERE id=$1 AND user_id=$2`, [req.params.id, userId]);
+      return true;
     });
+    if (!found) return res.status(404).json({ error: 'Expense not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
 };
@@ -324,10 +252,20 @@ export const update = async (req, res, next) => {
          WHERE id=$10 AND user_id=$11`,
         [category_id, newAmount, description, date, merchant, item_name, payment_method, mood, newIsAsset ? newGoalId : null, req.params.id, userId]
       );
+      // A manual category change is the strongest hint about this merchant: remember it
+      if (String(old.category_id) !== String(category_id)) await rememberMerchant(c, userId, merchant || old.merchant, category_id, { corrected: true });
       return true;
     });
 
     if (!found) return res.status(404).json({ error: 'Expense not found' });
     res.json({ success: true });
+  } catch (e) { next(e); }
+};
+
+// GET /expenses/suggest?merchant=Zomato -> the category this user usually files that merchant under
+export const suggest = async (req, res, next) => {
+  try {
+    const merchant = typeof req.query.merchant === 'string' ? req.query.merchant.slice(0, 80) : '';
+    res.json({ suggestion: merchant ? await suggestCategory(req.user.id, merchant) : null });
   } catch (e) { next(e); }
 };

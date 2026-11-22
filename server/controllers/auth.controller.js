@@ -14,29 +14,13 @@ const getJwtSecret = () => {
 
 export const register = async (req, res, next) => {
   try {
-    const { name, email, password } = req.body;
-    
-    // Validate name
-    if (!name || name.length < 2 || name.length > 50) {
-      return res.status(400).json({ error: 'Name must be 2-50 characters' });
-    }
-    
-    // Validate email
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ error: 'Invalid email format' });
-    }
-    
-    // Validate password
-    if (!password || password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters' });
-    }
-    
+    const { name, email, password } = req.body;   // already validated by validation/schemas.js
     const hash = await bcrypt.hash(password, 10);
     const { rows } = await pool.query(
       `INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING id, name, email`,
       [name.trim(), email.trim().toLowerCase(), hash]
     );
-    const token = jwt.sign({ id: rows[0].id }, getJwtSecret(), { expiresIn: '7d' });
+    const token = jwt.sign({ id: rows[0].id, tv: 0 }, getJwtSecret(), { expiresIn: '7d' });
     res.json({ token, user: rows[0] });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'An account with this email already exists' });
@@ -61,7 +45,7 @@ export const login = async (req, res, next) => {
     if (!rows[0]) return res.status(401).json({ error: 'Invalid credentials' });
     const ok = await bcrypt.compare(password, rows[0].password_hash);
     if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
-    const token = jwt.sign({ id: rows[0].id }, getJwtSecret(), { expiresIn: '7d' });
+    const token = jwt.sign({ id: rows[0].id, tv: rows[0].token_version ?? 0 }, getJwtSecret(), { expiresIn: '7d' });
     const u = rows[0];
     // Only expose safe fields (never reset/link code hashes, telegram ids, etc.)
     const user = {
@@ -76,7 +60,7 @@ export const login = async (req, res, next) => {
 export const me = async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, name, email, monthly_income, auto_rebalance, (telegram_id IS NOT NULL) AS telegram_linked FROM users WHERE id=$1`,
+      `SELECT id, name, email, monthly_income, auto_rebalance, telegram_alerts, (telegram_id IS NOT NULL) AS telegram_linked FROM users WHERE id=$1`,
       [req.user.id]
     );
     res.json(rows[0]);
@@ -88,7 +72,7 @@ export const forgotPassword = async (req, res, next) => {
     const { email } = req.body;
     
     // Validate email
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: 'Invalid email format' });
     }
     
@@ -148,14 +132,17 @@ export const resetPassword = async (req, res, next) => {
     const { email, code, token, newPassword } = req.body;
     const userCode = (code || token || '').toString().trim();
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: 'Email is required' });
     }
     if (!/^\d{6}$/.test(userCode)) {
       return res.status(400).json({ error: 'Reset code must be a 6-digit number' });
     }
-    if (!newPassword || newPassword.length < 8) {
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
+    if (newPassword.length > 128) {
+      return res.status(400).json({ error: 'Password must be at most 128 characters' });
     }
 
     const { rows } = await pool.query(
@@ -186,7 +173,8 @@ export const resetPassword = async (req, res, next) => {
     await pool.query(
       `UPDATE users
        SET password_hash = $1, reset_code = NULL, reset_code_expires = NULL,
-           reset_token = NULL, reset_token_expires = NULL, reset_attempts = 0
+           reset_token = NULL, reset_token_expires = NULL, reset_attempts = 0,
+           token_version = COALESCE(token_version, 0) + 1   -- every old login stops working
        WHERE id = $2`,
       [newHash, user.id]
     );
@@ -208,5 +196,21 @@ export const createTelegramLinkCode = async (req, res, next) => {
       [hashed, expires, req.user.id]
     );
     res.json({ code, expiresInMinutes: 10 });
+  } catch (e) { next(e); }
+};
+
+// Sign out of every device: bump the version, hand this device a fresh token so it stays logged in.
+export const logoutEverywhere = async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1 RETURNING token_version`, [req.user.id]);
+    const token = jwt.sign({ id: req.user.id, tv: rows[0].token_version }, getJwtSecret(), { expiresIn: '7d' });
+    res.json({ success: true, token });
+  } catch (e) { next(e); }
+};
+
+export const updatePreferences = async (req, res, next) => {
+  try {
+    await pool.query(`UPDATE users SET telegram_alerts = $1 WHERE id = $2`, [req.body.telegram_alerts, req.user.id]);
+    res.json({ success: true, telegram_alerts: req.body.telegram_alerts });
   } catch (e) { next(e); }
 };

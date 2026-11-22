@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { isTransfer } from '../services/money.js';
 
 // Safe numerical helpers
 const safeNum = (val, fallback = 0) =>
@@ -9,7 +10,8 @@ const safeBound = (val, min = 0, max = 100, fallback = 0) =>
 export const getPeerBenchmark = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const requestedTierId = req.query.tierId ? parseInt(req.query.tierId, 10) : null;
+    const parsedTier = Number(req.query.tierId);
+    const requestedTierId = Number.isInteger(parsedTier) && parsedTier > 0 ? parsedTier : null;
 
     // 1. Fetch user profile monthly income
     const { rows: userRows } = await pool.query(
@@ -27,13 +29,10 @@ export const getPeerBenchmark = async (req, res, next) => {
     );
     const loggedIncome90 = parseFloat(incomeRows[0]?.total_income || 0);
 
-    const effectiveMonthlyIncome = setMonthlyIncome > 0
-      ? setMonthlyIncome
-      : loggedIncome90 > 0
-      ? loggedIncome90 / 3
-      : 55000; // Default Tier 2 reference fallback
-
-    const totalIncome90 = Math.max(loggedIncome90, effectiveMonthlyIncome * 3);
+    // We never invent an income: without one there is nothing to compare against.
+    const incomeKnown = setMonthlyIncome > 0 || loggedIncome90 > 0;
+    const effectiveMonthlyIncome = setMonthlyIncome > 0 ? setMonthlyIncome : (loggedIncome90 > 0 ? loggedIncome90 / 3 : 0);
+    const totalIncome90 = incomeKnown ? Math.max(loggedIncome90, effectiveMonthlyIncome * 3) : 0;
 
     // 3. Fetch all peer benchmarks
     const { rows: allTiers } = await pool.query(
@@ -50,7 +49,7 @@ export const getPeerBenchmark = async (req, res, next) => {
     if (!activeBenchmark) {
       activeBenchmark = allTiers.find(
         (t) => effectiveMonthlyIncome >= parseFloat(t.min_income) && effectiveMonthlyIncome <= parseFloat(t.max_income)
-      ) || allTiers[1] || allTiers[0];
+      ) || (effectiveMonthlyIncome > parseFloat(allTiers[allTiers.length - 1]?.max_income || 0) ? allTiers[allTiers.length - 1] : allTiers[0]);
     }
 
     // 4. Fetch user expenses over last 90 days
@@ -62,6 +61,17 @@ export const getPeerBenchmark = async (req, res, next) => {
       [userId]
     );
 
+    if (expenses.length === 0 || !incomeKnown) {
+      return res.json({
+        hasData: false,
+        incomeKnown,
+        availableTiers: allTiers,
+        message: !incomeKnown
+          ? 'Add your income first so we can compare your spending with a typical household in your income bracket.'
+          : 'Log some expenses first. Peer Check compares your last 90 days of spending with a typical household in your income bracket.',
+      });
+    }
+
     const categorySpending = {
       food: 0,
       housing: 0,
@@ -71,11 +81,10 @@ export const getPeerBenchmark = async (req, res, next) => {
       other: 0,
     };
 
-    let totalSpent90 = 0;
+    let totalSpent90 = 0;                 // living spend only: money moved into Savings is not spending
 
     expenses.forEach((e) => {
       const amt = safeNum(parseFloat(e.amount));
-      totalSpent90 += amt;
       const cat = (e.category_name || '').toLowerCase();
 
       if (cat === 'food' || cat === 'groceries' || cat === 'dining') {
@@ -86,11 +95,13 @@ export const getPeerBenchmark = async (req, res, next) => {
         categorySpending.shopping += amt;
       } else if (cat === 'transport' || cat === 'travel' || cat === 'fuel') {
         categorySpending.transport += amt;
-      } else if (cat === 'savings' || cat === 'investments' || cat === 'sip') {
+      } else if (isTransfer(cat) || cat === 'sip') {
         categorySpending.savings += amt;
+        return;
       } else {
         categorySpending.other += amt;
       }
+      totalSpent90 += amt;
     });
 
     // Determine denominator for percentage calculations
@@ -102,10 +113,8 @@ export const getPeerBenchmark = async (req, res, next) => {
     const userShoppingPct = safeNum((categorySpending.shopping / denominator) * 100);
     const userTransportPct = safeNum((categorySpending.transport / denominator) * 100);
 
-    // Savings %: Tracked savings expenses + residual unspent income
-    const residualSavings = Math.max(0, totalIncome90 - totalSpent90);
-    const totalSavings = categorySpending.savings + residualSavings;
-    const userSavingsPct = safeNum((totalSavings / denominator) * 100);
+    // Saved = income that was not spent on living costs (this already includes money moved into Savings).
+    const userSavingsPct = Math.max(0, Math.min(100, safeNum(((totalIncome90 - totalSpent90) / denominator) * 100)));
 
     // Benchmark targets
     const benchmarkFood = parseFloat(activeBenchmark.food_pct);
@@ -156,7 +165,7 @@ export const getPeerBenchmark = async (req, res, next) => {
         userPct: Math.round(userSavingsPct),
         benchmarkPct: Math.round(benchmarkSavings),
         delta: Math.round(userSavingsPct - benchmarkSavings),
-        userAmount: Math.round(totalSavings / 3),
+        userAmount: Math.round(Math.max(0, totalIncome90 - totalSpent90) / 3),
         benchmarkAmount: Math.round((benchmarkSavings / 100) * effectiveMonthlyIncome),
         icon: 'PiggyBank',
       },
@@ -184,7 +193,7 @@ export const getPeerBenchmark = async (req, res, next) => {
       insights.push({
         type: 'success',
         title: 'Healthy Savings Velocity',
-        text: `Your savings rate of ${savingsComp.userPct}% meets or exceeds the macroeconomic benchmark (${savingsComp.benchmarkPct}%). You are building capital faster than the average urban earner.`,
+        text: `Your savings rate of ${savingsComp.userPct}% meets or exceeds the reference (${savingsComp.benchmarkPct}%). You are building capital faster than a typical household in this bracket.`,
         icon: 'CheckCircle2',
       });
     } else if (savingsComp && savingsComp.delta < 0) {
@@ -210,7 +219,7 @@ export const getPeerBenchmark = async (req, res, next) => {
       insights.push({
         type: 'info',
         title: 'Balanced Urban Lifestyle',
-        text: `Your spending profile closely adheres to the verified Indian Urban Household Expenditure indices (MoSPI / RBI) for ${activeBenchmark.tier_name}.`,
+        text: `Your spending profile is close to the typical spending pattern for ${activeBenchmark.tier_name}.`,
         icon: 'Scale',
       });
     }
@@ -222,7 +231,9 @@ export const getPeerBenchmark = async (req, res, next) => {
       alignmentScore,
       comparisons,
       insights: insights.slice(0, 3),
-      dataNotice: 'Benchmarks calibrated against MoSPI Urban Household Consumption & RBI Consumer Surveys.',
+      hasData: true,
+      incomeKnown: true,
+      dataNotice: 'Rough reference ratios for each income bracket. They are planning guides, not official statistics and not data from other users.',
     });
   } catch (error) {
     next(error);

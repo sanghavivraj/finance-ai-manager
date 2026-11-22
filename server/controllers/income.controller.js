@@ -7,20 +7,7 @@ export const add = async (req, res, next) => {
   try {
     const { source, amount, date, is_salary } = req.body;
     
-    // Validate source
-    if (!source || source.length < 2 || source.length > 50) {
-      return res.status(400).json({ error: 'Source must be 2-50 characters' });
-    }
-    
-    // Validate amount
-    const numAmount = parseAmount(amount);
-    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
-    
-    // Validate date
-    if (date && isNaN(new Date(date).getTime())) {
-      return res.status(400).json({ error: 'Invalid date format' });
-    }
-    
+    const numAmount = amount;   // validated and converted by validation/schemas.js
     await pool.query(
       `INSERT INTO incomes (user_id, source, amount, date, is_salary) VALUES ($1,$2,$3,$4,$5)`,
       [req.user.id, source, numAmount, date || new Date(), !!is_salary]
@@ -36,6 +23,11 @@ export const add = async (req, res, next) => {
 export const list = async (req, res, next) => {
   try {
     await ensureMonthSetup(req.user.id);
+    // ?all=1 returns every income (the Transactions page needs older ones so they can be edited or deleted)
+    if (req.query.all === '1') {
+      const { rows: everything } = await pool.query(`SELECT * FROM incomes WHERE user_id=$1 ORDER BY date DESC, id DESC`, [req.user.id]);
+      return res.json(everything);
+    }
     const now = new Date();
     const currentMonth = now.getMonth() + 1;
     const currentYear = now.getFullYear();
@@ -57,25 +49,13 @@ export const update = async (req, res, next) => {
   try {
     const { source, amount, date, is_salary } = req.body;
     
-    // Validate source
-    if (!source || source.length < 2 || source.length > 50) {
-      return res.status(400).json({ error: 'Source must be 2-50 characters' });
-    }
-    
-    // Validate amount
-    const numAmount = parseAmount(amount);
-    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
-    
-    // Validate date
-    if (date && isNaN(new Date(date).getTime())) {
-      return res.status(400).json({ error: 'Invalid date format' });
-    }
-    
-    await pool.query(
-      `UPDATE incomes SET source=$1, amount=$2, date=$3, is_salary=$4 
+    const numAmount = amount;   // validated and converted by validation/schemas.js
+    const upd = await pool.query(
+      `UPDATE incomes SET source=$1, amount=$2, date=COALESCE($3, date), is_salary=$4 
        WHERE id=$5 AND user_id=$6`,
-      [source, numAmount, date, !!is_salary, req.params.id, req.user.id]
+      [source, numAmount, date || null, !!is_salary, req.params.id, req.user.id]
     );
+    if (upd.rowCount === 0) return res.status(404).json({ error: 'Income not found' });
     if (is_salary) {
       await pool.query(`UPDATE users SET monthly_income=$1 WHERE id=$2`, [numAmount, req.user.id]);
     }
@@ -86,8 +66,9 @@ export const update = async (req, res, next) => {
 // 4. DELETE INCOME
 export const remove = async (req, res, next) => {
   try {
-    await pool.query(`DELETE FROM incomes WHERE id=$1 AND user_id=$2`,
+    const del = await pool.query(`DELETE FROM incomes WHERE id=$1 AND user_id=$2`,
       [req.params.id, req.user.id]);
+    if (del.rowCount === 0) return res.status(404).json({ error: 'Income not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
 };

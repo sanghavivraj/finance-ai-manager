@@ -1,97 +1,25 @@
 import { pool } from '../config/db.js';
 import { ensureMonthSetup } from '../utils/monthRollover.js';
 import { getHealthScore } from './health.controller.js';
+import { monthFigures, livingSeries, livingBudgets, currentMonth, previousMonth } from '../services/money.js';
 
 export const summary = async (req, res, next) => {
   try {
     const userId = req.user.id;
     await ensureMonthSetup(userId);
-    const now = new Date();
-    const currentMonth = now.getMonth() + 1;
-    const currentYear = now.getFullYear();
+    const f = await monthFigures(userId, currentMonth());
+    const totalIncome = f.income, totalExpenses = f.living, totalSavings = f.saved;
+    const budgetRows = f.budgetRows, spendingRows = f.spendingRows;
 
-    // 1. Get TOTAL income
-    const { rows: incomeRows } = await pool.query(
-      `SELECT COALESCE(SUM(amount), 0) as total 
-       FROM incomes 
-       WHERE user_id=$1 
-       AND EXTRACT(MONTH FROM date)=$2 
-       AND EXTRACT(YEAR FROM date)=$3`,
-      [userId, currentMonth, currentYear]
-    );
-    const totalIncome = parseFloat(incomeRows[0].total);
-
-    // 2. Get total living expenses (excluding internal asset allocations like Savings & Investments)
-    const { rows: expenseRows } = await pool.query(
-      `SELECT COALESCE(SUM(e.amount), 0) as total FROM expenses e
-       JOIN categories c ON c.id = e.category_id
-       WHERE e.user_id=$1 
-       AND LOWER(c.name) NOT IN ('savings', 'investments')
-       AND EXTRACT(MONTH FROM e.date)=$2 
-       AND EXTRACT(YEAR FROM e.date)=$3`,
-      [userId, currentMonth, currentYear]
-    );
-    const totalExpenses = parseFloat(expenseRows[0].total);
-
-    // Get total asset transfers / savings
-    const { rows: savingsRows } = await pool.query(
-      `SELECT COALESCE(SUM(e.amount), 0) as total FROM expenses e
-       JOIN categories c ON c.id = e.category_id
-       WHERE e.user_id=$1 
-       AND LOWER(c.name) IN ('savings', 'investments')
-       AND EXTRACT(MONTH FROM e.date)=$2 
-       AND EXTRACT(YEAR FROM e.date)=$3`,
-      [userId, currentMonth, currentYear]
-    );
-    const totalSavings = parseFloat(savingsRows[0].total);
-
-    // 3. Get budgets
-    const { rows: budgetRows } = await pool.query(
-      `SELECT b.*, c.name as category_name FROM budgets b
-       JOIN categories c ON c.id = b.category_id
-       WHERE b.user_id=$1 AND b.month=$2 AND b.year=$3 AND NOT EXISTS (SELECT 1 FROM user_disabled_categories udc WHERE udc.user_id = $1 AND udc.category_id = c.id)`,
-      [userId, currentMonth, currentYear]
-    );
-    
     const totalBudget = budgetRows.reduce((sum, b) => sum + parseFloat(b.amount), 0);
-    const remaining = totalIncome - totalExpenses - totalSavings;
+    const remaining = f.remaining;
     // Living expenses vs living budgets only (Savings/Investments are transfers, not spending)
-    const livingBudget = budgetRows
-      .filter(b => !['savings', 'investments'].includes((b.category_name || '').toLowerCase()))
-      .reduce((sum, b) => sum + parseFloat(b.amount), 0);
+    const livingBudget = livingBudgets(f).reduce((sum, b) => sum + parseFloat(b.amount), 0);
     const budgetUsage = livingBudget > 0 ? (totalExpenses / livingBudget) * 100 : 0;
 
-    // ✅ 4. Get ACTUAL SPENDING per category (LIVE data!)
-    const { rows: spendingRows } = await pool.query(
-      `SELECT c.id as category_id, c.name as category_name, COALESCE(SUM(e.amount), 0) as spent
-       FROM categories c
-       LEFT JOIN expenses e ON e.category_id = c.id 
-         AND e.user_id = $1 
-         AND EXTRACT(MONTH FROM e.date) = $2 
-         AND EXTRACT(YEAR FROM e.date) = $3
-       WHERE NOT EXISTS (SELECT 1 FROM user_disabled_categories udc WHERE udc.user_id = $1 AND udc.category_id = c.id)
-       GROUP BY c.id, c.name
-       ORDER BY spent DESC`,
-      [userId, currentMonth, currentYear]
-    );
+    // 6-month trend of LIVING spend (money moved to Savings is not spending)
+    const trend = await livingSeries(userId, 6);
 
-    // 5. Get 6-month trend
-    const { rows: trendRows } = await pool.query(
-      `SELECT EXTRACT(MONTH FROM date) as month, EXTRACT(YEAR FROM date) as year, SUM(amount) as total
-       FROM expenses
-       WHERE user_id=$1
-       GROUP BY EXTRACT(MONTH FROM date), EXTRACT(YEAR FROM date)
-       ORDER BY year DESC, month DESC
-       LIMIT 6`,
-      [userId]
-    );
-    const trend = trendRows.map(r => ({
-      month: parseInt(r.month),
-      year: parseInt(r.year),
-      total: r.total
-    })).reverse();
-
-    // 6. AI suggestions
     const suggestions = [];
     if (budgetUsage > 90) {
       suggestions.push({ type: 'warning', title: 'Budget Alert', body: 'You have used over 90% of your monthly budget.', solution: 'Consider reducing discretionary spending this week.' });
@@ -106,13 +34,14 @@ export const summary = async (req, res, next) => {
       remaining,
       budgetUsage,
       budgets: budgetRows,
-      spending: spendingRows, // ✅ LIVE spending per category
-      expenses: expenseRows,
+      spending: spendingRows,
+      expenses: [{ total: totalExpenses }],
       trend,
-      suggestions
+      suggestions,
+      totalBudget,
     });
   } catch (e) {
-    console.error("DASHBOARD SUMMARY ERROR:", e); 
+    console.error("DASHBOARD SUMMARY ERROR:", e);
     next(e);
   }
 };
@@ -123,35 +52,11 @@ export const health = getHealthScore;
 export const monthlyComparison = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const now = new Date();
-    const thisMonth = now.getMonth() + 1;
-    const thisYear = now.getFullYear();
-    const lastMonth = thisMonth === 1 ? 12 : thisMonth - 1;
-    const lastYear = thisMonth === 1 ? thisYear - 1 : thisYear;
-
-    const { rows } = await pool.query(
-      `SELECT
-         EXTRACT(MONTH FROM date) as month,
-         EXTRACT(YEAR FROM date) as year,
-         COALESCE(SUM(e.amount), 0) as total_spent
-       FROM expenses e
-       WHERE e.user_id = $1
-         AND ((EXTRACT(MONTH FROM date) = $2 AND EXTRACT(YEAR FROM date) = $3)
-           OR (EXTRACT(MONTH FROM date) = $4 AND EXTRACT(YEAR FROM date) = $5))
-       GROUP BY EXTRACT(MONTH FROM date), EXTRACT(YEAR FROM date)`,
-      [userId, thisMonth, thisYear, lastMonth, lastYear]
-    );
-
-    const find = (m, y) => {
-      const r = rows.find(r => parseInt(r.month) === m && parseInt(r.year) === y);
-      return r ? parseFloat(r.total_spent) : 0;
-    };
-
-    const current = find(thisMonth, thisYear);
-    const previous = find(lastMonth, lastYear);
+    const cur = currentMonth(), prev = previousMonth(cur);
+    const [a, b] = await Promise.all([monthFigures(userId, cur), monthFigures(userId, prev)]);
+    const current = a.living, previous = b.living;      // transfers to Savings are not spending
     const change = previous > 0 ? Math.round(((current - previous) / previous) * 100) : null;
-
-    res.json({ current, previous, change, thisMonth, lastMonth, thisYear, lastYear });
+    res.json({ current, previous, change, thisMonth: cur.month, lastMonth: prev.month, thisYear: cur.year, lastYear: prev.year });
   } catch (e) {
     next(e);
   }
@@ -163,7 +68,12 @@ export const monthlyComparison = async (req, res, next) => {
 export const report = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const { month, year } = req.query;
+    const now = new Date();
+    const month = req.query.month === undefined ? now.getMonth() + 1 : Number(req.query.month);
+    const year = req.query.year === undefined ? now.getFullYear() : Number(req.query.year);
+    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 1970 || year > 2200) {
+      return res.status(400).json({ error: 'month must be 1-12 and year a valid year' });
+    }
     
     // Get spending by category for the selected month
     const { rows } = await pool.query(

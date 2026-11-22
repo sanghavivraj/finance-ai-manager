@@ -1,4 +1,5 @@
 import { pool, withTx } from '../config/db.js';
+import { depositToGoal } from '../services/ledger.js';
 import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
 import { projectGoal } from '../utils/goalProjection.js';
 
@@ -113,29 +114,7 @@ export const create = async (req, res, next) => {
 
 export const deposit = async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const numAmount = parseAmount(req.body.amount);
-    if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
-    const userId = req.user.id;
-
-    const ok = await withTx(async (c) => {
-      const { rows } = await c.query(`SELECT * FROM goals WHERE id=$1 AND user_id=$2 FOR UPDATE`, [id, userId]);
-      if (!rows[0]) return false;
-      const goal = rows[0];
-
-      const { rows: catRows } = await c.query(`SELECT id FROM categories WHERE LOWER(name) = 'savings' LIMIT 1`);
-      if (!catRows[0]) { const e = new Error('Savings category is missing'); e.status = 500; throw e; }
-
-      await c.query(`UPDATE goals SET current_amount = current_amount + $1 WHERE id=$2 AND user_id=$3`, [numAmount, id, userId]);
-      // Matching ledger entry keeps Expenses and the Savings Vault in sync
-      await c.query(
-        `INSERT INTO expenses (user_id, category_id, amount, description, merchant, date, payment_method, goal_id)
-         VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 'transfer', $6)`,
-        [userId, catRows[0].id, numAmount, `Deposit to ${goal.name}`, goal.name, goal.id]
-      );
-      return true;
-    });
-
+    const ok = await depositToGoal(req.user.id, req.params.id, req.body.amount);
     if (!ok) return res.status(404).json({ error: 'Goal not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
@@ -143,7 +122,8 @@ export const deposit = async (req, res, next) => {
 
 export const remove = async (req, res, next) => {
   try {
-    await pool.query(`DELETE FROM goals WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
+    const del = await pool.query(`DELETE FROM goals WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
+    if (del.rowCount === 0) return res.status(404).json({ error: 'Goal not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
 };

@@ -28,8 +28,8 @@ export async function withTx(fn) {
   }
 }
 
-// Auto-migrate tables if not exists
-pool.query(`
+// Auto-migrate tables if not exists (older changes). NEW schema changes go in /migrations (see config/migrate.js).
+export const ready = pool.query(`
   CREATE TABLE IF NOT EXISTS goals (
     id SERIAL PRIMARY KEY,
     user_id INT REFERENCES users(id) ON DELETE CASCADE,

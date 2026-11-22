@@ -1,4 +1,4 @@
-import { pool } from '../config/db.js';
+import { pool, withTx } from '../config/db.js';
 import { ensureMonthSetup } from '../utils/monthRollover.js';
 import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
 import { calculatePersonalizedBudget, autoRebalance } from '../ai/budgetEngine.js';
@@ -76,10 +76,11 @@ export const update = async (req, res, next) => {
     const numAmount = parseAmount(amount);
     if (numAmount === null) return res.status(400).json({ error: AMOUNT_ERROR });
     
-    await pool.query(
+    const upd = await pool.query(
       `UPDATE budgets SET amount=$1, is_ai_generated=false WHERE id=$2 AND user_id=$3`,
       [numAmount, id, req.user.id]
     );
+    if (upd.rowCount === 0) return res.status(404).json({ error: 'Budget not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
 };
@@ -119,7 +120,14 @@ export const generateWithAI = async (req, res, next) => {
     const { monthly_limit, total_budget } = req.body || {};
 
     // 1. Determine total monthly limit
-    let totalMonthlyLimit = parseFloat(monthly_limit || total_budget || 0);
+    // If a limit is sent it must be a real positive amount; if none is sent we derive one from income below.
+    const sent = monthly_limit ?? total_budget;
+    let totalMonthlyLimit = 0;
+    if (sent !== undefined && sent !== null && sent !== '') {
+      const parsed = parseAmount(sent);
+      if (parsed === null) return res.status(400).json({ error: 'Monthly limit must be a positive number (max 1,000,000,000)' });
+      totalMonthlyLimit = parsed;
+    }
 
     if (totalMonthlyLimit <= 0) {
       // Get TOTAL income from incomes table
@@ -163,25 +171,20 @@ export const generateWithAI = async (req, res, next) => {
     const { generateAIBudget } = await import('../ai/budgetEngine.js');
     const newBudgets = generateAIBudget(totalMonthlyLimit, activeCategoryNames);
 
-    // DELETE ALL existing budgets for this month
-    await pool.query(
-      `DELETE FROM budgets WHERE user_id=$1 AND month=$2 AND year=$3`,
-      [userId, month, year]
-    );
-
-    // Insert new budgets
+    // Replace this month's budgets in ONE transaction so a failure can never leave the user with none
     const { rows: allCats } = await pool.query(`SELECT id, name FROM categories`);
     const catMap = Object.fromEntries(allCats.map(c => [c.name, c.id]));
-
-    for (const [categoryName, amount] of Object.entries(newBudgets)) {
-      if (catMap[categoryName]) {
-        await pool.query(
-          `INSERT INTO budgets (user_id, category_id, amount, month, year, is_ai_generated) 
-           VALUES ($1, $2, $3, $4, $5, true)`,
-          [userId, catMap[categoryName], amount, month, year]
-        );
+    await withTx(async (c) => {
+      await c.query(`DELETE FROM budgets WHERE user_id=$1 AND month=$2 AND year=$3`, [userId, month, year]);
+      for (const [categoryName, amount] of Object.entries(newBudgets)) {
+        if (catMap[categoryName]) {
+          await c.query(
+            `INSERT INTO budgets (user_id, category_id, amount, month, year, is_ai_generated) VALUES ($1, $2, $3, $4, $5, true)`,
+            [userId, catMap[categoryName], amount, month, year]
+          );
+        }
       }
-    }
+    });
 
     res.json({
       success: true,

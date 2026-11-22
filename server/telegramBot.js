@@ -6,6 +6,11 @@ import axios from 'axios';
 import dotenv from 'dotenv';
 import { pool, withTx } from './config/db.js';
 import { ensureMonthSetup } from './utils/monthRollover.js';
+import { parseAmount } from './utils/validate.js';
+import { monthFigures, currentMonth } from './services/money.js';
+import { suggestCategory, rememberMerchant } from './services/merchantMemory.js';
+import { startNudgeScheduler } from './services/nudges.js';
+import { invalidateUser } from './ai/cache.js';
 
 dotenv.config();
 
@@ -111,9 +116,9 @@ const categoryMap = {
   'movie': 'Entertainment', 'movies': 'Entertainment', 'netflix': 'Entertainment',
   'fun': 'Entertainment', 'cinema': 'Entertainment', 'bookmyshow': 'Entertainment',
 
-  // Health
-  'health': 'Health', 'pharmacy': 'Health', 'gym': 'Health', 'medicines': 'Health',
-  'hospital': 'Health', 'doctor': 'Health', 'clinic': 'Health', 'apollo': 'Health',
+  // Health (there is no separate Health category, so these go under Bills)
+  'health': 'Bills', 'pharmacy': 'Bills', 'gym': 'Bills', 'medicines': 'Bills',
+  'hospital': 'Bills', 'doctor': 'Bills', 'clinic': 'Bills', 'apollo': 'Bills',
 
   // Savings & Investments
   'savings': 'Savings', 'save': 'Savings',
@@ -123,7 +128,12 @@ const categoryMap = {
 const incomeKeywords = ['salary', 'income', 'freelance', 'bonus', 'payment', 'received'];
 
 // Helper to find category ID in DB with mandatory fallback overrides
-async function findCategoryId(categoryName, textContext = '') {
+async function findCategoryId(categoryName, textContext = '', userId = null, merchant = null) {
+  // 0. What this user did before with this merchant wins over any keyword guess
+  if (userId && merchant) {
+    const learned = await suggestCategory(userId, merchant);
+    if (learned) return { id: learned.category_id, name: learned.name };
+  }
   const context = `${categoryName || ''} ${textContext || ''}`.toLowerCase();
 
   // 1. Strict Override for Fuel / Vehicle Keywords -> Transport (Never Food)
@@ -207,7 +217,7 @@ bot.onText(/^\/(start|help)\b/, async (msg) => {
     "1️⃣ Link your account: get a code in the web app (Settings), then send `/link CODE`\n" +
     "2️⃣ Log expenses by text: `230 food`, `1200 shopping at zara`\n" +
     "3️⃣ Or send a *voice note* or a *receipt photo*\n\n" +
-    "Commands: /balance, /status, /help",
+    "Commands: /balance, /status, /alerts, /help",
     { parse_mode: 'Markdown' });
 });
 
@@ -226,22 +236,8 @@ bot.onText(/\/balance/, async (msg) => {
     const now = new Date();
     const month = now.getMonth() + 1, year = now.getFullYear();
 
-    const { rows: incRows } = await pool.query(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM incomes
-       WHERE user_id = $1 AND EXTRACT(MONTH FROM date) = $2 AND EXTRACT(YEAR FROM date) = $3`,
-      [userId, month, year]
-    );
-    const { rows: spentRows } = await pool.query(
-      `SELECT
-         COALESCE(SUM(e.amount) FILTER (WHERE LOWER(c.name) NOT IN ('savings','investments')), 0) AS living,
-         COALESCE(SUM(e.amount) FILTER (WHERE LOWER(c.name) IN ('savings','investments')), 0) AS saved
-       FROM expenses e JOIN categories c ON c.id = e.category_id
-       WHERE e.user_id = $1 AND EXTRACT(MONTH FROM e.date) = $2 AND EXTRACT(YEAR FROM e.date) = $3`,
-      [userId, month, year]
-    );
-    const income = parseFloat(incRows[0].total);
-    const living = parseFloat(spentRows[0].living);
-    const saved = parseFloat(spentRows[0].saved);
+    const f = await monthFigures(userId, currentMonth());
+    const income = f.income, living = f.living, saved = f.saved;
     const inr = (n) => '₹' + n.toLocaleString('en-IN');
 
     bot.sendMessage(chatId,
@@ -312,7 +308,9 @@ async function insertExpense({ userId, categoryId, amount, description, merchant
        VALUES ($1, $2, $3, $4, CURRENT_DATE, $5, $6)`,
       [userId, categoryId, amount, description, merchant, goalId]
     );
+    await rememberMerchant(c, userId, merchant, categoryId);
   });
+  invalidateUser(userId);                       // cached AI insights are now out of date
 }
 
 // Inline Keyboard Callback Query Handler (For Duplicate Confirmation Buttons)
@@ -363,11 +361,15 @@ bot.on('callback_query', async (query) => {
 async function callGemini(contents) {
   const models = process.env.GEMINI_MODELS
     ? process.env.GEMINI_MODELS.split(',').map(m => m.trim()).filter(Boolean)
-    : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+    : ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];   // fast model first: a busy model must not make users wait
   let lastErr = null;
   for (const model of models) {
     try {
-      const res = await ai.models.generateContent({ model, contents });
+      // Give each model 12 seconds; a busy one is skipped instead of freezing the chat
+      const res = await Promise.race([
+        ai.models.generateContent({ model, contents }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 12s')), 12000)),
+      ]);
       return res;
     } catch (e) {
       console.warn(`⚠️ Model ${model} failed: ${e.message}. Trying next fallback...`);
@@ -448,7 +450,7 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
     }
 
     const amount = parseFloat(parsed.amount);
-    const catInfo = await findCategoryId(parsed.category, `${parsed.merchant || ''} ${parsed.note || ''}`);
+    const catInfo = await findCategoryId(parsed.category, `${parsed.merchant || ''} ${parsed.note || ''}`, userId, parsed.merchant);
     const merchant = parsed.merchant && parsed.merchant !== 'N/A' && parsed.merchant !== 'Receipt OCR' ? parsed.merchant : null;
     const note = parsed.note && parsed.note !== 'Scanned Receipt' ? parsed.note : (merchant || catInfo.name);
 
@@ -623,15 +625,22 @@ Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
 // ==========================================
 // 💬 TEXT MESSAGE HANDLER
 // ==========================================
+// Any failure while handling a message is reported to the user instead of becoming an unhandled rejection
+// (which would stop the whole server process).
 bot.on('message', async (msg) => {
+  try {
+    await handleTextMessage(msg);
+  } catch (err) {
+    console.error('❌ Telegram message error:', err);
+    try { await bot.sendMessage(msg.chat.id, "❌ Couldn't save that. Please check the amount and try again."); } catch { /* ignore */ }
+  }
+});
+
+async function handleTextMessage(msg) {
   const chatId = msg.chat.id;
   const text = msg.text?.trim();
 
   if (!text || msg.photo || msg.voice) return;
-
-  if (text.includes('@') && text.includes('.')) {
-    return linkAccount(chatId, text);
-  }
 
   if (text.startsWith('/')) return;
 
@@ -643,21 +652,21 @@ bot.on('message', async (msg) => {
   let amount, keyword, merchant;
 
   // Pattern 1: Amount first (e.g. '230.34 food', '230.34 food at mcdonalds', '₹230.34 petrol in shell')
-  const match1 = text.match(/^(?:(?:spent|paid|added)\s+)?(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees)?\s+(?:on|for|in|to|at)?\s*([a-zA-Z]+)(?:\s+(?:at|in|from|for|on)\s+([a-zA-Z0-9\s]+))?$/i);
+  const match1 = text.match(/^(?:(?:spent|paid|added)\s+)?(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees)?\s+(?:on|for|in|to|at)?\s*([a-zA-Z]+)(?:\s+(?:at|in|from|for|on|@)\s+([a-zA-Z0-9\s]+))?$/i);
   if (match1) {
     amount = parseFloat(match1[1]);
     keyword = match1[2].toLowerCase().trim();
     merchant = match1[3] ? match1[3].trim() : null;
   } else {
     // Pattern 2: Keyword then amount then optional merchant (e.g. 'petrol 500.50 at HPCL', 'food 230.34')
-    const match2 = text.match(/^(?:(?:spent|paid|added)\s+)?(?:on|for|in|to|at)?\s*([a-zA-Z]+)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees)?(?:\s+(?:at|in|from|for|on)\s+([a-zA-Z0-9\s]+))?$/i);
+    const match2 = text.match(/^(?:(?:spent|paid|added)\s+)?(?:on|for|in|to|at)?\s*([a-zA-Z]+)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees)?(?:\s+(?:at|in|from|for|on|@)\s+([a-zA-Z0-9\s]+))?$/i);
     if (match2) {
       keyword = match2[1].toLowerCase().trim();
       amount = parseFloat(match2[2]);
       merchant = match2[3] ? match2[3].trim() : null;
     } else {
       // Pattern 3: Keyword then merchant then amount (e.g. 'shopping at zara 1200')
-      const match3 = text.match(/^(?:(?:spent|paid|added)\s+)?(?:on|for|in|to|at)?\s*([a-zA-Z]+)(?:\s+(?:at|in|from|for|on)\s+([a-zA-Z0-9\s]+))\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees)?$/i);
+      const match3 = text.match(/^(?:(?:spent|paid|added)\s+)?(?:on|for|in|to|at)?\s*([a-zA-Z]+)(?:\s+(?:at|in|from|for|on|@)\s+([a-zA-Z0-9\s]+))\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees)?$/i);
       if (match3) {
         keyword = match3[1].toLowerCase().trim();
         merchant = match3[2] ? match3[2].trim() : null;
@@ -666,11 +675,15 @@ bot.on('message', async (msg) => {
     }
   }
 
+  if (amount && !isNaN(amount) && parseAmount(amount) === null) {
+    return bot.sendMessage(chatId, "❌ That amount looks wrong. Use a number between 0.01 and 1,000,000,000.");
+  }
+
   if (!amount || isNaN(amount) || !keyword) {
     return bot.sendMessage(chatId, "🤔 Try text like: `230.34 food`, `1200 shopping at zara`, send a *voice note*, or a *receipt photo*!", { parse_mode: 'Markdown' });
   }
 
-  let catInfo = await findCategoryId(keyword, text);
+  let catInfo = await findCategoryId(keyword, text, userId, merchant);
 
   if (retailBrands.includes(keyword)) {
     if (!merchant) {
@@ -726,6 +739,28 @@ bot.on('message', async (msg) => {
   await insertExpense({ userId, categoryId: catInfo.id, amount, description: note, merchant, catName: catInfo.name });
 
   bot.sendMessage(chatId, `✅ Added ₹${amount.toLocaleString()} to *${mdEscape(catInfo.name)}* (${cleanTitle})!`, { parse_mode: 'Markdown' });
-});
+}
 
 export default bot;
+// /alerts on|off : budget warnings and the Sunday summary
+bot.onText(/^\/alerts(?:\s+(on|off))?\s*$/i, async (msg, match) => {
+  const chatId = msg.chat.id;
+  try {
+    const userId = await getUserIdByChatId(chatId);
+    if (!userId) return bot.sendMessage(chatId, "❌ Account not linked. Use `/link CODE` (get CODE in the web app)", { parse_mode: 'Markdown' });
+    if (!match[1]) {
+      const { rows } = await pool.query(`SELECT telegram_alerts FROM users WHERE id = $1`, [userId]);
+      return bot.sendMessage(chatId, `🔔 Alerts are *${rows[0]?.telegram_alerts ? 'ON' : 'OFF'}*. Send /alerts on or /alerts off.`, { parse_mode: 'Markdown' });
+    }
+    const on = match[1].toLowerCase() === 'on';
+    await pool.query(`UPDATE users SET telegram_alerts = $1 WHERE id = $2`, [on, userId]);
+    bot.sendMessage(chatId, on ? '🔔 Alerts are ON: budget warnings and a Sunday summary.' : '🔕 Alerts are OFF.');
+  } catch (e) {
+    bot.sendMessage(chatId, "❌ Couldn't change that. Please try again.");
+  }
+});
+
+// Proactive nudges (not in tests, and only when a real bot token is configured)
+if (process.env.NODE_ENV !== 'test' && process.env.TELEGRAM_BOT_TOKEN) {
+  startNudgeScheduler((chatId, text) => bot.sendMessage(chatId, text, { parse_mode: 'Markdown' }));
+}

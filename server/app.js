@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -12,6 +13,8 @@ import goalRoutes from './routes/goal.routes.js';
 import dnaRoutes from './routes/dna.routes.js';
 import peerRoutes from './routes/peer.routes.js';
 import aiRoutes from './routes/ai.routes.js';
+import { pool } from './config/db.js';
+import { invalidateUser } from './ai/cache.js';
 
 const app = express();
 
@@ -37,8 +40,8 @@ const makeAuthLimiter = (max, extra = {}) => rateLimit({
 });
 // Login: only failed attempts count, so normal use never gets locked out
 const loginLimiter = makeAuthLimiter(20, { skipSuccessfulRequests: true });
-const registerLimiter = makeAuthLimiter(20);
-const resetLimiter = makeAuthLimiter(10);
+const registerLimiter = makeAuthLimiter(Number(process.env.REGISTER_RATE_MAX) || 20);   // REGISTER_RATE_MAX lets automated test runs create many users
+const resetLimiter = makeAuthLimiter(Number(process.env.RESET_RATE_MAX) || 10);   // RESET_RATE_MAX is for automated test runs only
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 60, // AI answers are cached server-side, so this mainly stops abuse
@@ -47,12 +50,41 @@ const aiLimiter = rateLimit({
   message: { error: 'Too many AI requests. Please slow down.' },
 });
 
+// Every request gets an id (returned in X-Request-Id) so a problem report can be traced in the logs.
+// Set LOG_REQUESTS=1 (or run in production) to print one JSON line per API request.
+app.use((req, res, next) => {
+  req.id = String(req.headers['x-request-id'] || crypto.randomUUID()).slice(0, 64);
+  res.setHeader('X-Request-Id', req.id);
+  const started = Date.now();
+  res.on('finish', () => {
+    if ((process.env.LOG_REQUESTS === '1' || process.env.NODE_ENV === 'production') && req.path.startsWith('/api') && req.path !== '/api/health') {
+      console.log(JSON.stringify({ id: req.id, method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started }));
+    }
+  });
+  next();
+});
+
 app.get('/api/health', (_, res) => res.json({ ok: true }));
+// Deep check for uptime monitors: also proves the database answers and migrations ran.
+app.get('/api/health/deep', async (_, res) => {
+  try {
+    const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM schema_migrations');
+    res.json({ ok: true, db: true, migrations: rows[0].n, uptimeSeconds: Math.round(process.uptime()) });
+  } catch (e) {
+    res.status(503).json({ ok: false, db: false });
+  }
+});
 
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth/register', registerLimiter);
 app.use('/api/auth/forgot-password', resetLimiter);
 app.use('/api/auth/reset-password', resetLimiter);
+
+// Any successful change to money data makes this user's cached AI insights stale: drop them
+app.use(['/api/expenses', '/api/incomes', '/api/goals', '/api/budgets', '/api/ai/actions'], (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400 && req.user?.id) invalidateUser(req.user.id); });
+  next();
+});
 
 app.use('/api/auth', authRoutes);
 app.use('/api/incomes', incomeRoutes);
@@ -64,6 +96,9 @@ app.use('/api/goals', goalRoutes);
 app.use('/api/dna', dnaRoutes);
 app.use('/api/peer', peerRoutes);
 app.use('/api/ai', aiLimiter, aiRoutes);
+
+// Unknown API routes answer with JSON (not an HTML page)
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Central error handler: never leak internals (SQL errors etc.) in production
 app.use((err, req, res, next) => {
@@ -78,7 +113,8 @@ app.use((err, req, res, next) => {
   if (PG_BAD_INPUT.includes(err.code)) {
     return res.status(400).json({ error: 'Invalid input. Please check the values you entered.' });
   }
-  console.error(err);
+  console.error(JSON.stringify({ id: req.id, error: err.message }));
+  if (process.env.NODE_ENV !== 'production') console.error(err);
   const status = err.status || 500;
   const message =
     status >= 500 && process.env.NODE_ENV === 'production'
