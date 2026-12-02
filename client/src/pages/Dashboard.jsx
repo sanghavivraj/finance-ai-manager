@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
 import { useSummary, useHealth } from '../lib/queries.js';
-import { TrendingDown, PiggyBank, Sparkles, Heart, MessageSquare } from 'lucide-react';
+import { TrendingDown, PiggyBank, Sparkles, Heart, MessageSquare, Waves, Fuel } from 'lucide-react';
 import { formatINR } from '../utils/currency.js';
 import { DonutChart } from '../components/Charts.jsx';
 import Drawer from '../components/Drawer.jsx';
@@ -151,11 +151,11 @@ export default function Dashboard() {
               <h3 className="text-lg sm:text-xl font-bold text-slate-800">Monthly Money Flow</h3>
               <p className="text-xs text-slate-500">{chartMode === 'pump' ? 'Your income tank and what each category pumped out of it' : 'Live flow from income to assets and itemized expenses'}</p>
             </div>
-            <div className="inline-flex bg-slate-100 rounded-xl p-0.5" role="group" aria-label="Chart style">
-              {[['flow', 'Flow'], ['pump', '⛽ Pump']].map(([m, label]) => (
+            <div className="inline-flex bg-slate-100 border border-slate-200 rounded-2xl p-1 gap-1" role="group" aria-label="Chart style">
+              {[['flow', 'Flow', Waves], ['pump', 'Pump', Fuel]].map(([m, label, Icon]) => (
                 <button key={m} onClick={() => setChartMode(m)} aria-pressed={chartMode === m}
-                  className={`px-3.5 py-1.5 rounded-[10px] text-sm font-semibold transition-colors ${chartMode === m ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                  {label}
+                  className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 ${chartMode === m ? 'bg-primary-600 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-white/70'}`}>
+                  <Icon size={15} aria-hidden="true" /> {label}
                 </button>
               ))}
             </div>

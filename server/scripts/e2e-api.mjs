@@ -194,7 +194,8 @@ sec('BUDGETS');
   ok((await u.g('/budgets')).data.monthlyIncome === 40000, 'monthlyIncome reflects income');
   const past = await u.g('/budgets?month=1&year=2000'); ok(past.status === 200 && past.data.budgets.length === 0, 'an old month shows no budgets');
   ok(noServerError(await u.g('/budgets?month=abc&year=zzz')), 'bad month/year does not crash');
-  const me = await u.P('/budgets/market-estimate', { item: 'iPhone 15', price: 70000 }); ok(me.status === 200 && me.data, 'market-estimate answers for a known item', `got ${me.status}`);
+  const me = await u.P('/budgets/market-estimate', { item: 'iPhone 15', price: 70000 }); // With no AI key (like in CI) the honest answer is 503, never a 500 crash.
+  ok((me.status === 200 && me.data) || (me.status === 503 && /not set up/.test(me.data?.error || '')), 'market-estimate answers for a known item (or says AI is not set up)', `got ${me.status}`);
   ok((await u.P('/budgets/market-estimate', { item: '' })).status === 400, 'market-estimate needs an item');
   ok((await u.P('/budgets/market-estimate', { item: 'x', price: -1 })).status === 400, 'market-estimate rejects a negative price');
   ok(noServerError(await u.P('/budgets/market-estimate', { item: 'laptop', price: 'abc' })), 'market-estimate with a text price does not crash');

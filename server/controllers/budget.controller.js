@@ -499,7 +499,7 @@ export const marketEstimate = async (req, res, next) => {
     }
 
     if (!isAIConfigured()) {
-      return res.status(500).json({ error: 'Gemini API key is not configured on the server.' });
+      return res.status(503).json({ error: 'The AI price search is not set up on this server right now.' });
     }
 
     const prompt = `You are a real-time Indian market intelligence engine for 2026.

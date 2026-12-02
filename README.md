@@ -11,20 +11,30 @@ A modern, full-stack personal finance and wealth management platform powered by 
 - **Receipt OCR:** Snap and upload receipt photos—Google Gemini Flash automatically extracts the vendor, line items, total amount, and category.
 - **Voice Note Parsing:** Send a quick voice memo—Groq Whisper transcribes speech into text in milliseconds, and Gemini categorizes and saves it directly to your database.
 - **Brand & Merchant Awareness:** Intelligent category mapping correctly routes retail and fashion brands (like Zara, H&M, Nike) to `Shopping` instead of generic dining categories.
+- **Learns from you:** Remembers your usual category per merchant, and your corrections count the most.
+- **Smart alerts:** Warnings at 80% and 100% of a budget, an unusually big spending day, and a Sunday summary with repeating payments due. Quiet hours 10pm–8am, never duplicated. Turn on/off with `/alerts on|off` or in Settings.
 
 ### 2. 🧬 Financial DNA & Spending Persona Engine
 - **Behavioral Archetypes:** Identifies your spending personality based on transaction history (e.g., *The Weekend Splurger*, *Fortress Saver*, *Balanced Strategist*).
 - **5-Pillar Health Score:** Analyzes Savings Rate, Budget Discipline, Consistency, Discretionary Control, and Impulse Resistance.
 - **Actionable Insights:** Algorithmic recommendations that target your biggest spending leaks and set custom cooling-off limits.
 
-### 3. 📊 Visual Dashboard & Flow Tracking
-- **Cash Flow Visualization:** Interactive Sankey charts and category breakdowns.
+### 3. 📊 Visual Dashboard & Money Charts
+- **Two views of your month:** switch between **Flow** (income to categories) and **Pump** (an income tank filling a can per category). Click any branch or can to see its expenses; the app remembers your choice. Works in light and dark mode.
 - **Budget Tracking:** Real-time progress bars for category caps with visual overrun warnings.
 - **Financial Goals:** Milestone prediction and savings targets.
+- **Repeating payments:** Monthly and weekly payments are detected automatically and listed in Settings.
+
+### 3b. ✨ Ask Your Money (AI)
+- Numbers are calculated by the server; the AI only explains them. Every answer shows the figures it is based on and flags any amount it could not verify.
+- Remembers the last few turns, and answers in English, Hindi, Gujarati or Hinglish.
+- Can propose a change (set a budget, add an expense, add to a goal) but **nothing happens until you tap Confirm**.
+- Privacy note in the chat: only totals, goals and recent expenses are sent to Gemini. Name, email and password never are.
 
 ### 4. 🔐 Security & Auth
 - Secure JWT authentication with hashed credentials (`bcryptjs`).
 - Show/Hide interactive password visibility toggles.
+- **Sign out other devices:** revokes every other login, and a password reset signs out all old logins.
 - **Telegram OTP Password Reset:** One-click zero-cost reset code delivered directly to your linked Telegram account.
 
 ---
@@ -33,14 +43,16 @@ A modern, full-stack personal finance and wealth management platform powered by 
 
 > Captured from a seeded demo account (synthetic data).
 
-### Dashboard — cash flow, budget allocation & AI Intelligence Hub
+### Dashboard — Flow view and Pump view of your month
 ![Dashboard](docs/screenshots/dashboard.png)
 
-| Budgets — AI spending guardrails | Financial DNA — persona & health score |
+![Pump chart](docs/screenshots/dashboard-pump.png)
+
+| Budgets — smart spending guardrails | Financial DNA — persona & health score |
 |---|---|
 | ![Budgets](docs/screenshots/budgets.png) | ![Financial DNA](docs/screenshots/financial-dna.png) |
 
-| Savings Vault — deadline-aware goal pacing | Expenses |
+| Savings Vault — jars with deadline pacing | Transactions — expenses tab |
 |---|---|
 | ![Goals](docs/screenshots/goals.png) | ![Expenses](docs/screenshots/expenses.png) |
 
@@ -48,7 +60,7 @@ A modern, full-stack personal finance and wealth management platform powered by 
 |---|---|
 | ![Peer Check](docs/screenshots/peer-check.png) | ![Reports](docs/screenshots/reports.png) |
 
-| Income | Category settings & Telegram linking |
+| Transactions — income tab | Settings: categories, Telegram, alerts |
 |---|---|
 | ![Income](docs/screenshots/income.png) | ![Categories](docs/screenshots/categories.png) |
 
