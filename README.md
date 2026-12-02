@@ -1,4 +1,8 @@
-# 💸 FinanceAI Manager
+<p align="center">
+  <img src="docs/logo/financeai-logo-animated.svg" alt="FinanceAI Manager logo" width="140" height="140">
+</p>
+
+<h1 align="center">FinanceAI Manager</h1>
 
 A modern, full-stack personal finance and wealth management platform powered by PostgreSQL, Express, React, and an AI-driven multimodal Telegram bot. Track expenses seamlessly via web, receipt photos, or voice notes, and discover your financial behavioral personality with Financial DNA analytics.
 
