@@ -8,6 +8,12 @@
 
 A modern, full-stack personal finance and wealth management platform powered by PostgreSQL, Express, React, and an AI-driven multimodal Telegram bot. Track expenses seamlessly via web, receipt photos, or voice notes, and discover your financial behavioral personality with Financial DNA analytics.
 
+## 🎬 The FinanceAI story
+
+![The FinanceAI logo animation: a fuel pump fills a jar with income, spending drains it, FinanceAI steps in, and the jar is sealed with the rupee and the FinanceAI name](docs/screenshots/pump-story.gif)
+
+*The logo animation, about 13 seconds: a fuel pump fills your jar with income, spending drains it ("Whoa, too much spent!"), FinanceAI steps in, you save, and the jar is sealed with the ₹ and the FinanceAI name. It is the same pump idea as the Pump chart on the dashboard. The numbers are examples.*
+
 ---
 
 ## 🌟 Key Features
