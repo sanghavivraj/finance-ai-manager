@@ -59,7 +59,7 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-50 via-white to-accent-50">
+    <main className="relative min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary-50 via-white to-accent-50">
       <ThemeToggle className="absolute top-4 right-4" />
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -213,6 +213,6 @@ export default function ForgotPassword() {
           )}
         </div>
       </motion.div>
-    </div>
+    </main>
   );
 }
