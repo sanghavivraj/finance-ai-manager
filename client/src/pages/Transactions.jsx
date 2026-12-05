@@ -1,7 +1,7 @@
 import { useMemo, useState, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, Pencil, Trash2, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, ArrowDownLeft, ArrowUpRight, Landmark, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../services/api.js';
 import { useExpenses, useIncomes, useRefreshMoney } from '../lib/queries.js';
@@ -13,6 +13,7 @@ import ExpenseForm from '../components/ExpenseForm.jsx';
 import IncomeEntryForm from '../components/IncomeEntryForm.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import CountUp from '../components/anim/CountUp.jsx';
+import ImportDialog from '../components/bank/ImportDialog.jsx';
 
 const Expenses = lazy(() => import('./Expenses.jsx'));
 const Income = lazy(() => import('./Income.jsx'));
@@ -131,6 +132,11 @@ function Ledger() {
                         </div>
                         <div className={`font-bold tabular-nums ${r.kind === 'income' ? 'text-emerald-700' : 'text-slate-800'}`}>{r.kind === 'income' ? '+' : '−'}{formatINR(r.amount)}</div>
                         <div className="flex gap-0.5">
+                          {r.kind === 'expense' && (
+                            <button onClick={async () => { try { await api.post(`/expenses/${r.item.id}/refund-expected`, { expected: !r.item.refund_expected_at }); toast.success(r.item.refund_expected_at ? 'Refund reminder removed' : 'We will remind you if the refund does not arrive'); refresh(); } catch { toast.error('Could not change it'); } }}
+                              aria-label={r.item.refund_expected_at ? `Stop waiting for a refund: ${r.title}` : `Expecting a refund: ${r.title}`} title={r.item.refund_expected_at ? 'Waiting for a refund (tap to stop)' : 'Expecting a refund?'}
+                              className={`p-2 rounded-lg hover:bg-slate-100 ${r.item.refund_expected_at ? 'text-amber-600' : 'text-slate-400 hover:text-amber-600'}`}><Undo2 size={16} /></button>
+                          )}
                           <button onClick={() => setDialog({ kind: r.kind, item: r.item })} aria-label={`Edit ${r.title}`} className="p-2 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-slate-100"><Pencil size={16} /></button>
                           <button onClick={() => setToDelete({ kind: r.kind, item: r.item })} aria-label={`Delete ${r.title}`} className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100"><Trash2 size={16} /></button>
                         </div>
@@ -164,6 +170,7 @@ function Ledger() {
 export default function Transactions() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'all';
+  const [importOpen, setImportOpen] = useState(params.get('import') === '1');
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="p-6 sm:p-8 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -171,13 +178,17 @@ export default function Transactions() {
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Transactions</h1>
           <p className="text-slate-500 text-sm mt-1">Everything that came in and went out, in one place.</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setImportOpen(true)} className="btn-secondary flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold"><Landmark size={16} /> Import from bank</button>
         <div className="inline-flex bg-slate-100 rounded-xl p-0.5" role="tablist" aria-label="Show">
           {TABS.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'all' ? {} : { tab: k }, { replace: true })}
               className={`px-4 py-1.5 rounded-[10px] text-sm font-semibold transition-colors ${tab === k ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>{label}</button>
           ))}
         </div>
+        </div>
       </div>
+      <ImportDialog isOpen={importOpen} onClose={() => setImportOpen(false)} />
       {tab === 'all' && <Ledger />}
       <Suspense fallback={<div className="text-center text-slate-500 py-12">Loading…</div>}>
         {tab === 'expenses' && <Expenses embedded />}

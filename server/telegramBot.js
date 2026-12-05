@@ -11,6 +11,9 @@ import { monthFigures, currentMonth } from './services/money.js';
 import { suggestCategory, rememberMerchant } from './services/merchantMemory.js';
 import { startNudgeScheduler } from './services/nudges.js';
 import { invalidateUser } from './ai/cache.js';
+import { createIncome, runAutopilot } from './services/ledger.js';
+import { setAutopilotNotifier } from './services/autopilot.js';
+import { isStatementCaption, handleStatementFile, handleSmsText, sendWithApprovals, handleCallback } from './services/telegramImport.js';
 
 dotenv.config();
 
@@ -312,10 +315,12 @@ async function insertExpense({ userId, categoryId, amount, description, merchant
     await rememberMerchant(c, userId, merchant, categoryId);
   });
   invalidateUser(userId);                       // cached AI insights are now out of date
+  await runAutopilot('onExpense', userId, { category_id: categoryId });
 }
 
 // Inline Keyboard Callback Query Handler (For Duplicate Confirmation Buttons)
 bot.on('callback_query', async (query) => {
+  if (await handleCallback(bot, query, getUserIdByChatId)) return;
   const chatId = query.message.chat.id;
   const messageId = query.message.message_id;
   const data = query.data;
@@ -383,6 +388,16 @@ async function callGemini(contents) {
 // ==========================================
 // 📷 FEATURE 1A: PHOTO / RECEIPT OCR HANDLER
 // ==========================================
+bot.on('document', async (msg) => {
+  const chatId = msg.chat.id, doc = msg.document || {};
+  const userId = await getUserIdByChatId(chatId);
+  if (!userId) return bot.sendMessage(chatId, "👋 Please link your account first:\n`/link CODE` (get CODE in the web app)", { parse_mode: 'Markdown' });
+  const mime = doc.mime_type || '';
+  if (!/pdf|csv|image\/|text\/plain/i.test(mime) && !/\.(csv|pdf)$/i.test(doc.file_name || '')) return bot.sendMessage(chatId, 'Send a bank statement as PDF or CSV, or a photo of your passbook page.');
+  if (doc.file_size > 6 * 1024 * 1024) return bot.sendMessage(chatId, '⚠️ That file is too large (max 6 MB).');
+  return handleStatementFile(bot, chatId, userId, { fileId: doc.file_id, mimeType: /\.csv$/i.test(doc.file_name || '') ? 'text/csv' : mime, fileName: doc.file_name });
+});
+
 bot.on('photo', async (msg) => {
   const chatId = msg.chat.id;
   console.log(`📸 Received photo from chat ${chatId}`);
@@ -391,6 +406,11 @@ bot.on('photo', async (msg) => {
     const userId = await getUserIdByChatId(chatId);
     if (!userId) {
       return bot.sendMessage(chatId, "👋 Please link your account first:\n`/link CODE` (get CODE in the web app)", { parse_mode: 'Markdown' });
+    }
+
+    if (isStatementCaption(msg.caption)) {
+      const photo = msg.photo[msg.photo.length - 1];
+      return handleStatementFile(bot, chatId, userId, { fileId: photo.file_id, mimeType: 'image/jpeg' });
     }
 
     if (!process.env.GEMINI_API_KEY) {
@@ -575,10 +595,7 @@ Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
     await bot.deleteMessage(chatId, processingMsg.message_id);
 
     if (parsed.is_income) {
-      await pool.query(
-        `INSERT INTO incomes (user_id, source, amount, date, is_salary) VALUES ($1, $2, $3, CURRENT_DATE, $4)`,
-        [userId, note || 'Voice Income', amount, (parsed.category || '').toLowerCase() === 'salary']
-      );
+      await createIncome(userId, { source: note || 'Voice Income', amount, is_salary: (parsed.category || '').toLowerCase() === 'salary' });
       return bot.sendMessage(chatId, `💰 Added ₹${amount.toLocaleString()} as income!`, { parse_mode: 'Markdown' });
     }
 
@@ -650,6 +667,9 @@ async function handleTextMessage(msg) {
     return bot.sendMessage(chatId, "👋 Please link your account first:\n`/link CODE` (get CODE in the web app)", { parse_mode: 'Markdown' });
   }
 
+  // Forwarded/pasted bank or UPI messages: compare them with FinanceAI instead of saving one expense
+  if (await handleSmsText(bot, chatId, userId, text)) return;
+
   let amount, keyword, merchant;
 
   // Pattern 1: Amount first (e.g. '230.34 food', '230.34 food at mcdonalds', '₹230.34 petrol in shell')
@@ -704,10 +724,7 @@ async function handleTextMessage(msg) {
   const note = cleanTitle;
 
   if (incomeKeywords.includes(keyword)) {
-    await pool.query(
-      `INSERT INTO incomes (user_id, source, amount, date, is_salary) VALUES ($1, $2, $3, CURRENT_DATE, $4)`,
-      [userId, note, amount, keyword === 'salary']
-    );
+    await createIncome(userId, { source: note, amount, is_salary: keyword === 'salary' });
     if (keyword === 'salary') {
       await pool.query(`UPDATE users SET monthly_income = $1 WHERE id = $2`, [amount, userId]);
     }
@@ -763,5 +780,10 @@ bot.onText(/^\/alerts(?:\s+(on|off))?\s*$/i, async (msg, match) => {
 
 // Proactive nudges (not in tests, and only when a real bot token is configured)
 if (process.env.NODE_ENV !== 'test' && process.env.TELEGRAM_BOT_TOKEN) {
-  startNudgeScheduler((chatId, text) => bot.sendMessage(chatId, text, { parse_mode: 'Markdown' }));
+  startNudgeScheduler((chatId, text, extra = {}) => sendWithApprovals(bot, chatId, text, extra));
+  // Autopilot tells the user on Telegram when a rule acts (if their account is linked)
+  setAutopilotNotifier(async (userId, text) => {
+    const { rows } = await pool.query(`SELECT telegram_id FROM users WHERE id=$1 AND telegram_id IS NOT NULL AND telegram_alerts = TRUE`, [userId]);
+    if (rows[0]) await bot.sendMessage(rows[0].telegram_id, text);
+  });
 }

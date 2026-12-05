@@ -91,6 +91,7 @@ export async function createExpense(userId, input) {
       return { over: true, budget, spent: totalSpent, category_id };
     });
 
+    await runAutopilot('onExpense', userId, { category_id, date });
     return { warning };
 }
 
@@ -123,6 +124,50 @@ export async function setBudgetForCategory(userId, categoryId, amount, now = new
     if (upd.rowCount === 0) {
       await c.query(`INSERT INTO budgets (user_id, category_id, amount, month, year, is_ai_generated) VALUES ($1,$2,$3,$4,$5,false)`, [userId, categoryId, amount, month, year]);
     }
+    return true;
+  });
+}
+
+/** Save an income (used by the bank import). Same rules as the web form: positive amount, a date, a short source. */
+export async function createIncome(userId, { source, amount, date, is_salary = false }, db = pool) {
+  const { rows } = await db.query(`INSERT INTO incomes (user_id, source, amount, date, is_salary) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [userId, String(source || 'Income').slice(0, 50), amount, date || new Date(), !!is_salary]);
+  await runAutopilot('onIncome', userId, { id: rows[0].id, amount, source, is_salary });
+  return rows[0].id;
+}
+
+/** Autopilot rules run AFTER the money is saved; a rule that fails is logged and never undoes the save. */
+export async function runAutopilot(hook, userId, payload) {
+  try { const m = await import('./autopilot.js'); await m[hook](userId, payload); }
+  catch (e) { console.error(`Autopilot ${hook} failed:`, e.message); }
+}
+
+/** Delete one expense of this user; a Savings/Investments entry also takes the money back out of its goal. */
+export async function deleteExpense(userId, id) {
+  return withTx(async (c) => {
+    const { rows } = await c.query(
+      `SELECT e.*, c.name AS category_name FROM expenses e JOIN categories c ON c.id = e.category_id
+       WHERE e.id=$1 AND e.user_id=$2 FOR UPDATE OF e`, [id, userId]);
+    const exp = rows[0];
+    if (!exp) return false;
+    if (isAssetName(exp.category_name)) {
+      const goalId = exp.goal_id ?? await resolveGoalId(c, userId, null);
+      if (goalId) await adjustGoal(c, goalId, -parseFloat(exp.amount));
+    }
+    await c.query(`DELETE FROM expenses WHERE id=$1 AND user_id=$2`, [id, userId]);
+    return true;
+  });
+}
+
+/** Correct the amount of a normal (non-savings) expense to what the bank shows. Savings entries are changed on the goal page. */
+export async function setExpenseAmount(userId, id, amount) {
+  return withTx(async (c) => {
+    const { rows } = await c.query(
+      `SELECT e.id, c.name AS category_name FROM expenses e JOIN categories c ON c.id = e.category_id
+       WHERE e.id=$1 AND e.user_id=$2 FOR UPDATE OF e`, [id, userId]);
+    if (!rows[0]) return false;
+    if (isAssetName(rows[0].category_name)) { const e = new Error('Savings entries are changed from the goal page'); e.status = 400; throw e; }
+    await c.query(`UPDATE expenses SET amount=$1 WHERE id=$2 AND user_id=$3`, [amount, id, userId]);
     return true;
   });
 }

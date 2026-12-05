@@ -29,5 +29,5 @@ export const useMonthExpenses = () => {
 /** Call after ANY change to money data (add / edit / delete / deposit / AI action): refreshes every screen. */
 export function useRefreshMoney() {
   const qc = useQueryClient();
-  return () => Promise.all(['summary', 'health', 'expenses', 'incomes', 'budgets', 'goals', 'monthComparison', 'dna', 'peer', 'ai', 'recurring'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  return () => Promise.all(['summary', 'health', 'expenses', 'incomes', 'budgets', 'goals', 'monthComparison', 'dna', 'peer', 'ai', 'recurring', 'tax', 'autopilot'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 }

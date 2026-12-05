@@ -42,6 +42,20 @@ A modern, full-stack personal finance and wealth management platform powered by 
 - Remembers the last few turns, and answers in English, Hindi, Gujarati or Hinglish.
 - Can propose a change (set a budget, add an expense, add to a goal) but **nothing happens until you tap Confirm**.
 - Privacy note in the chat: only totals, goals and recent expenses are sent to Gemini. Name, email and password never are.
+- **Looks things up for you:** the assistant can search your transactions by merchant, category, dates, amounts or weekends, break spending down by category, merchant, weekday or month, and answer "Can I afford ₹40,000?" or "If I save ₹5,000 a month, when do I reach my goal?". It shows what it looked at, and every figure is checked against those lookups.
+- **Weekly briefing:** every week the dashboard (and Telegram, on Sunday) shows what changed, what needs attention and up to 3 suggestions, such as moving money into a goal, that you approve with one tap.
+
+### 3c. 🏦 Find what you missed (bank import)
+- Upload a **passbook photo**, a **statement PDF** or a **bank CSV**, or **paste bank/UPI SMS** (on the web, inside the chat, or by sending it to the Telegram bot).
+- FinanceAI compares it with what you saved and shows: transactions **missing** from the app, entries **saved twice**, and **amounts that differ**. Tick what to fix and apply once.
+- Categories come from your own history (for example Swiggy → Food). Account and reference numbers are hidden, the file is never stored, and nothing changes until you press Apply.
+
+### 3d. 🧭 Plan ahead and stop money leaks
+- **Live voice call:** tap 🎙 Talk in Ask Your Money and speak in English, Hindi or Gujarati, like a phone call. The AI looks up your numbers while you talk but cannot change anything. Calls are limited (10 minutes each, 30 a day).
+- **What-if planner:** a 12-month forecast from your last 6 months: "save ₹5,000 a month → Goa trip reached around Jun 2027", "₹40,000 phone in March: affordable or too early". Also shown as a chart inside the chat.
+- **Autopilot:** rules you approve once and can pause any time: "On every salary, put 10% into my Goa goal" (at most 50%) or "Warn me when Food reaches 80% of its budget". Each salary is handled once, and every action is listed.
+- **Money leak finder:** subscriptions that got more expensive ("Netflix went up ₹499 → ₹649, ₹1,800 a year"), the same charge twice within 3 days, and refunds that never arrived (tap ↩ on an expense and you are reminded after 7 days).
+- **Tax helper (India):** tracks 80C (now Section 123), 80D (now Section 126), NPS 80CCD(1B) and rent through the tax year, shows limits used and left, and lets you add items like EPF by hand. These deductions count only under the **old** tax regime; it is a guide, not tax advice.
 
 ### 4. 🔐 Security & Auth
 - Secure JWT authentication with hashed credentials (`bcryptjs`).
@@ -230,3 +244,22 @@ BASE=http://localhost:5051 node scripts/chaos/auth-storm.mjs
 OUT=out MODE=ramp START=2000 STEP=2000 FINE_STEP=1000 METRICS_FILE=metrics.jsonl node scripts/chaos/run.mjs
 JOURNALS=out BASE=http://localhost:5051 node scripts/chaos/audit.mjs
 ```
+
+## 🧠 AI tested on real data
+
+The AI features were tested with the real Gemini model on a copy of a real database (the original was never changed), plus one realistic 6-month account. Every expected rupee amount was calculated separately with SQL, and the AI's answer had to contain it exactly.
+
+| What was tested | Result |
+| --- | --- |
+| AI assistant exam: lookups, plans, leaks, tax, follow-up questions, actions after Confirm, security, honesty, real accounts | **29 / 29 (100%)**, typical answer 1.7 s |
+| Languages: Hindi, Gujarati, Hinglish answers in the right script with exact amounts | **5 / 5 (100%)** |
+| Passbook reading: clean scan, PDF, tilted phone photo, dark low-quality photo (16 rows each) | **64 / 64 rows exact (100%)**, about 15 s a page |
+| Live voice call (real Gemini Live): English and Hindi | heard correctly, exact amount, answer starts in 0.3–0.8 s |
+| Bank SMS reader: 18 messages from 7 banks, including OTP, offers, failed payments and future debits | **18 / 18 (100%)** |
+| Weekly briefing, leaks, tax, planner and Autopilot checked against SQL | **16 / 16 (100%)** |
+
+**Problems the real-data test found, and fixed:** the AI once did hidden maths and gave a wrong total (it must now use a lookup, and hidden maths is flagged); tilted phone photos shifted dates by one line (bank pages now use Gemini's stronger flash model: 3/16 → 16/16 rows right); salary SMS from companies named "… Limited" were ignored; the AI-written weekly summary was always rejected by its own checker; raw AI provider errors could reach users; Hindi voice answers came out in Hinglish.
+
+**Limits:** the free Gemini plan allows 15 requests a minute per model, so many users at once need a paid plan; Gujarati voice and a live Telegram bot were not tested; the realistic account is test data, built to look like real use.
+
+Run it yourself (on a copy of your database only): `scripts/real-eval/seed-real-life.mjs`, `ai-strict.mjs`, `passbook.mjs`, `voice.mjs` and `features.mjs` in `server/`.

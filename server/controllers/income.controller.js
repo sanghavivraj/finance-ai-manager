@@ -1,3 +1,4 @@
+import { createIncome } from '../services/ledger.js';
 import { pool } from '../config/db.js';
 import { ensureMonthSetup } from '../utils/monthRollover.js';
 import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
@@ -8,10 +9,7 @@ export const add = async (req, res, next) => {
     const { source, amount, date, is_salary } = req.body;
     
     const numAmount = amount;   // validated and converted by validation/schemas.js
-    await pool.query(
-      `INSERT INTO incomes (user_id, source, amount, date, is_salary) VALUES ($1,$2,$3,$4,$5)`,
-      [req.user.id, source, numAmount, date || new Date(), !!is_salary]
-    );
+    await createIncome(req.user.id, { source, amount: numAmount, date: date || new Date(), is_salary: !!is_salary });   // also runs Autopilot salary rules
     if (is_salary) {
       await pool.query(`UPDATE users SET monthly_income=$1 WHERE id=$2`, [numAmount, req.user.id]);
     }

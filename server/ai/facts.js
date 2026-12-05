@@ -71,6 +71,20 @@ export function moneyNumbersIn(text) {
   return [...String(text || '').matchAll(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?)/gi)].map((m) => Math.round(parseFloat(m[1].replace(/,/g, ''))));
 }
 
+/** Strict check for the tool-using assistant: a figure must be a known number, or a sum/difference of two known numbers
+ * that BOTH appear in the answer too ("₹12,000 of ₹30,000, ₹18,000 to go"). Hidden maths ("₹2,280" alone) is flagged. */
+export function unverifiedFiguresStrict(answer, known) {
+  const { numbers } = factIndex(known);
+  const shown = moneyNumbersIn(answer).filter((v) => numbers.has(v));
+  return moneyNumbersIn(answer).filter((v) => {
+    if (numbers.has(v) || v === 0) return false;
+    for (let i = 0; i < shown.length; i++) for (let j = i; j < shown.length; j++) {
+      if (i !== j && (Math.abs(shown[i] + shown[j] - v) <= 1 || Math.abs(shown[i] - shown[j] - v) <= 1 || Math.abs(shown[j] - shown[i] - v) <= 1)) return false;
+    }
+    return true;
+  });
+}
+
 /** Which quoted figures could we NOT find in the facts? (A derived figure such as a sum is allowed if it adds up.) */
 export function unverifiedFigures(answer, facts) {
   const { numbers } = factIndex(facts);

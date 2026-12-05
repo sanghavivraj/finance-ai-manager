@@ -9,6 +9,10 @@ import {
   proactiveInsights,
   goalIntelligence,
   whatChanged,
+  briefing,
+  leaks,
+  dismiss,
+  forecast,
 } from '../controllers/ai.controller.js';
 
 const r = Router();
@@ -32,5 +36,9 @@ r.get('/recurring', recurringPayments);
 r.get('/proactive-insights', aiLimiter, proactiveInsights);
 r.get('/goal-intelligence', aiLimiter, goalIntelligence);
 r.get('/what-changed', aiLimiter, whatChanged);
+r.get('/briefing', aiLimiter, briefing);
+r.get('/leaks', leaks);
+r.post('/leaks/dismiss', dismiss);
+r.get('/forecast', forecast);
 
 export default r;

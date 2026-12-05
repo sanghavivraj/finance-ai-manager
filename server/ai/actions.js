@@ -8,7 +8,7 @@ import { createExpense, depositToGoal, setBudgetForCategory } from '../services/
 
 const secret = () => { if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not set'); return process.env.JWT_SECRET; };
 const inr = (n) => '₹' + Number(n).toLocaleString('en-IN');
-export const ACTION_TYPES = ['set_budget', 'add_expense', 'deposit_goal'];
+export const ACTION_TYPES = ['set_budget', 'add_expense', 'deposit_goal', 'create_rule'];
 
 async function findCategory(userId, name, db = pool) {
   if (typeof name !== 'string' || !name.trim()) return null;
@@ -28,11 +28,23 @@ async function findGoal(userId, name, db = pool) {
 }
 
 /** Turn the AI's suggested action into a verified, signed proposal. Returns null when it is not valid. */
-export async function proposeAction(userId, action, now = new Date(), db = pool) {
+export async function proposeAction(userId, action, now = new Date(), db = pool, { ttl = '10m' } = {}) {
   if (!action || typeof action !== 'object' || !ACTION_TYPES.includes(action.type)) return null;
+  let params, summary;
+  if (action.type === 'create_rule') {
+    const { validateRule, describeRule } = await import('../services/autopilot.js');
+    let p;
+    if (action.rule === 'salary_save') { const goal = await findGoal(userId, action.goal, db); if (!goal) return null; p = { percent: action.percent, goalId: goal.id }; }
+    else if (action.rule === 'budget_alert') { const cat = await findCategory(userId, action.category, db); if (!cat) return null; p = { percent: action.percent, categoryId: cat.id }; }
+    else return null;
+    let clean; try { clean = await validateRule(userId, action.rule, p, db); } catch { return null; }
+    params = { type: 'create_rule', rule: action.rule, ruleParams: clean };
+    summary = `Turn on Autopilot: ${describeRule({ type: action.rule, params: clean })}`;
+    const token = jwt.sign({ purpose: 'ai-action', uid: userId, p: params, jti: crypto.randomUUID() }, secret(), { expiresIn: ttl });
+    return { token, type: action.type, summary };
+  }
   const amount = parseAmount(action.amount);
   if (amount === null) return null;
-  let params, summary;
   if (action.type === 'set_budget') {
     const cat = await findCategory(userId, action.category, db); if (!cat) return null;
     params = { type: action.type, categoryId: cat.id, amount };
@@ -49,7 +61,7 @@ export async function proposeAction(userId, action, now = new Date(), db = pool)
     params = { type: action.type, goalId: goal.id, amount };
     summary = `Put ${inr(amount)} into your "${goal.name}" goal`;
   }
-  const token = jwt.sign({ purpose: 'ai-action', uid: userId, p: params, jti: crypto.randomUUID() }, secret(), { expiresIn: '10m' });
+  const token = jwt.sign({ purpose: 'ai-action', uid: userId, p: params, jti: crypto.randomUUID() }, secret(), { expiresIn: ttl });
   return { token, type: action.type, summary };
 }
 
@@ -66,6 +78,7 @@ export async function confirmAction(userId, token, db = pool) {
   try {
     if (p.type === 'set_budget') await setBudgetForCategory(userId, p.categoryId, p.amount);
     else if (p.type === 'add_expense') await createExpense(userId, { category_id: p.categoryId, amount: p.amount, merchant: p.merchant, date: p.date, description: p.merchant || 'Added by FinanceAI assistant', payment_method: 'upi' });
+    else if (p.type === 'create_rule') { const { createRule } = await import('../services/autopilot.js'); await createRule(userId, p.rule, p.ruleParams, db); }
     else if (p.type === 'deposit_goal') { if (!(await depositToGoal(userId, p.goalId, p.amount))) { const e = new Error('Goal not found'); e.status = 404; throw e; } }
     else { const e = new Error('Unknown action'); e.status = 400; throw e; }
   } catch (err) {

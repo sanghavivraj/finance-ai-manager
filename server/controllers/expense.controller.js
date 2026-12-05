@@ -1,6 +1,6 @@
 import { pool, withTx } from '../config/db.js';
 import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
-import { createExpense, isAssetName, resolveGoalId, adjustGoal, createVaultGoal } from '../services/ledger.js';
+import { createExpense, deleteExpense, isAssetName, resolveGoalId, adjustGoal, createVaultGoal } from '../services/ledger.js';
 import { rememberMerchant, suggestCategory } from '../services/merchantMemory.js';
 import { autoRebalance } from '../ai/budgetEngine.js';
 import { GoogleGenAI } from '@google/genai';
@@ -185,24 +185,9 @@ export const getByCategory = async (req, res, next) => {
 
 export const remove = async (req, res, next) => {
   try {
-    const userId = req.user.id;
-    const found = await withTx(async (c) => {
-      const { rows } = await c.query(
-        `SELECT e.*, c.name as category_name FROM expenses e
-         JOIN categories c ON c.id = e.category_id
-         WHERE e.id=$1 AND e.user_id=$2 FOR UPDATE OF e`,
-        [req.params.id, userId]
-      );
-      const exp = rows[0];
-      if (!exp) return false;
-      if (isAssetName(exp.category_name)) {
-        const goalId = exp.goal_id ?? await resolveGoalId(c, userId, null);
-        if (goalId) await adjustGoal(c, goalId, -parseFloat(exp.amount));
-      }
-      await c.query(`DELETE FROM expenses WHERE id=$1 AND user_id=$2`, [req.params.id, userId]);
-      return true;
-    });
-    if (!found) return res.status(404).json({ error: 'Expense not found' });
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid expense id' });
+    if (!(await deleteExpense(req.user.id, id))) return res.status(404).json({ error: 'Expense not found' });
     res.json({ success: true });
   } catch (e) { next(e); }
 };

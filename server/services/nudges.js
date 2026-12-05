@@ -3,6 +3,7 @@
 // even after a restart or with two servers running.
 import { pool } from '../config/db.js';
 import { monthFigures, currentMonth, previousMonth, isTransfer } from './money.js';
+import { buildBriefing, briefingTelegram } from './briefing.js';
 import { detectRecurring } from './recurring.js';
 
 const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
@@ -77,7 +78,11 @@ export async function computeNudges(userId, now = new Date(), db = pool) {
     const due = recurring.filter((r) => { const d = new Date(r.nextExpected); return d >= new Date(iso(now)) && d <= soon; }).slice(0, 3);
     const daysLeft = Math.max(1, new Date(cur.year, cur.month, 0).getDate() - now.getDate() + 1);
     if (thisWeek > 0 || lastWeek > 0) {
-      nudges.push({ kind: 'weekly', key: weekKey(now), text: weeklySummaryText({ thisWeek, lastWeek, topCategory: top && { name: top.name, total: num(top.total) }, left: f.remaining, safePerDay: Math.max(0, f.remaining) / daysLeft, due }) });
+      let text = weeklySummaryText({ thisWeek, lastWeek, topCategory: top && { name: top.name, total: num(top.total) }, left: f.remaining, safePerDay: Math.max(0, f.remaining) / daysLeft, due });
+      let suggestions = [];
+      try { const b = briefingTelegram(await buildBriefing(userId, { now, db })); text = b.text; suggestions = b.suggestions; }
+      catch (e) { console.warn('Weekly briefing failed, sending the short summary:', e.message); }
+      nudges.push({ kind: 'weekly', key: weekKey(now), text, suggestions, userId });
     }
   }
   return nudges;
@@ -94,7 +99,7 @@ export async function runNudges(send, now = new Date(), db = pool) {
     for (const n of nudges) {
       const claim = await db.query(`INSERT INTO notification_log (user_id, kind, dedupe_key) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1`, [u.id, n.kind, n.key]);
       if (claim.rowCount === 0) continue;                                  // already sent
-      try { await send(u.telegram_id, n.text); sent++; }
+      try { await send(u.telegram_id, n.text, { suggestions: n.suggestions || [], userId: u.id }); sent++; }
       catch (e) { await db.query(`DELETE FROM notification_log WHERE user_id=$1 AND kind=$2 AND dedupe_key=$3`, [u.id, n.kind, n.key]); console.error('Nudge send failed:', e.message); }
     }
   }

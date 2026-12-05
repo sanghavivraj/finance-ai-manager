@@ -11,6 +11,8 @@ import PumpChart from '../components/PumpChart.jsx';
 import ProactiveInsights from '../components/ProactiveInsights.jsx';
 import WhatChanged from '../components/WhatChanged.jsx';
 import GoalIntelligence from '../components/GoalIntelligence.jsx';
+import WeeklyBriefing from '../components/WeeklyBriefing.jsx';
+import MoneyLeaks from '../components/plan/MoneyLeaks.jsx';
 import AskYourMoney from '../components/AskYourMoney.jsx';
 import OnboardingChecklist from '../components/OnboardingChecklist.jsx';
 
@@ -211,6 +213,8 @@ export default function Dashboard() {
           </div>
 
           <div className="space-y-6">
+            <section aria-label="Your week"><WeeklyBriefing /></section>
+            <section aria-label="Money leaks"><MoneyLeaks /></section>
             <section aria-label="Alerts"><ProactiveInsights /></section>
             <section aria-label="What changed"><WhatChanged /></section>
             <section aria-label="Goal pacing"><GoalIntelligence /></section>

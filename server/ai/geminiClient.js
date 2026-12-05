@@ -78,18 +78,19 @@ export const callGemini = async (prompt, opts = {}) => {
     }
   }
 
-  // 2. Direct generation across working models (3.5s timeout each)
-  for (const model of SUPPORTED_MODELS) {
+  // 2. Direct generation across working models (3.5s timeout each); opts.models picks a different order (e.g. stronger vision models)
+  for (const model of opts.models || SUPPORTED_MODELS) {
     try {
       const directCall = ai.models.generateContent({
         model,
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        // opts.parts: extra inputs such as a photo or PDF ({ inlineData: { mimeType, data } })
+        contents: [{ role: 'user', parts: [{ text: prompt }, ...(opts.parts || [])] }],
       });
 
       const aiRes = await Promise.race([
         directCall,
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('AI_TIMEOUT')), Math.min(timeoutMs, 3500))
+          setTimeout(() => reject(new Error('AI_TIMEOUT')), Math.min(timeoutMs, opts.perModelMs ?? 3500))
         ),
       ]);
 
@@ -105,6 +106,30 @@ export const callGemini = async (prompt, opts = {}) => {
     }
   }
 
+  throw lastError || new Error('ALL_GEMINI_MODELS_FAILED');
+};
+
+// ─── Tool calling (the AI asks our code for numbers) ─────────────────────────
+/**
+ * One model turn with tools. Returns { functionCalls, text, content } so the caller can run the tools and continue.
+ * Tries each model in turn; a model that fails or times out is skipped.
+ */
+export const generateWithTools = async ({ contents, tools, systemInstruction, timeoutMs = 12000 }) => {
+  const ai = getAI();
+  if (!ai) throw new Error('GEMINI_NOT_CONFIGURED');
+  let lastError = null;
+  for (const model of SUPPORTED_MODELS) {
+    try {
+      const call = ai.models.generateContent({ model, contents, config: { tools: [{ functionDeclarations: tools }], systemInstruction, temperature: 0.2 } });
+      const res = await Promise.race([call, new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), timeoutMs))]);
+      const content = res?.candidates?.[0]?.content;
+      if (!content) throw new Error('EMPTY_RESPONSE');
+      return { functionCalls: res.functionCalls || [], text: res.text || '', content };
+    } catch (err) {
+      console.warn(`⚠️ Model ${model} tool call skipped (${err.message || err}). Trying next model...`);
+      lastError = err;
+    }
+  }
   throw lastError || new Error('ALL_GEMINI_MODELS_FAILED');
 };
 
@@ -146,4 +171,4 @@ export const callGeminiJSON = async (prompt, opts = {}) => {
   }
 };
 
-export default { callGemini, callGeminiJSON, extractJSON, isAIConfigured };
+export default { callGemini, callGeminiJSON, extractJSON, isAIConfigured, generateWithTools };

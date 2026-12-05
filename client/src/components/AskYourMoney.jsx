@@ -3,15 +3,21 @@ import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import api from '../services/api.js';
 import { useRefreshMoney } from '../lib/queries.js';
-import { Send, X, Sparkles, User, ArrowRight, Loader2, ShieldCheck, AlertTriangle, Check, Info } from 'lucide-react';
+import { Send, X, Sparkles, User, ArrowRight, Loader2, ShieldCheck, AlertTriangle, Check, Info, Paperclip, Search, Mic } from 'lucide-react';
+import ImportReview from './bank/ImportReview.jsx';
+import ForecastChart from './plan/ForecastChart.jsx';
+import VoiceCall from './VoiceCall.jsx';
+import { uploadStatement } from './bank/ImportDialog.jsx';
 import { formatINR } from '../utils/currency.js';
 
 const SUGGESTED_PROMPTS = [
   'Where did I spend the most this month?',
-  'How much can I safely spend per day?',
-  'Are my savings goals on track?',
-  'Which payments repeat every month?',
+  'How much did I spend on Swiggy on weekends?',
+  'Can I afford a ₹40,000 phone?',
+  'If I save ₹5,000 a month, when do I reach my goal?',
 ];
+// A pasted bank/UPI message (one or many): compare it with FinanceAI instead of asking a question
+const looksLikeSms = (t) => /(?:rs\.?|inr|₹)\s*[\d,]+/i.test(t) && /\b(debited|credited|spent|received|sent|withdrawn|a\/c|acct)\b/i.test(t);
 const HISTORY_TURNS = 6;
 
 const fmt = (v) => (typeof v === 'number' ? (Math.abs(v) >= 1000 || v % 1 === 0 ? formatINR(v) : String(v)) : String(v));
@@ -47,11 +53,13 @@ export default function AskYourMoney({ isOpen, onClose }) {
   const refresh = useRefreshMoney();
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState([
-    { sender: 'bot', text: "Hi! Ask me about your spending, budgets or goals. I can also set a budget, add an expense or move money to a goal, but only after you confirm." },
+    { sender: 'bot', text: "Hi! Ask me anything about your money: a merchant, a date range, weekends, a goal, or whether you can afford something. You can also paste bank SMS or attach a passbook photo 📎 and I will find what is missing. I only change things after you confirm." },
   ]);
   const [loading, setLoading] = useState(false);
   const [proposalState, setProposalState] = useState({});     // message index -> working | done | cancelled
   const endRef = useRef(null);
+  const fileRef = useRef(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages, loading]);
   useEffect(() => {
@@ -67,20 +75,46 @@ export default function AskYourMoney({ isOpen, onClose }) {
     if (e) e.preventDefault();
     const q = (customQuery || question).trim();
     if (!q || loading) return;
+    if (looksLikeSms(q)) {
+      setMessages((prev) => [...prev, { sender: 'user', text: q.length > 300 ? `${q.slice(0, 300)}…` : q }]);
+      setQuestion(''); setLoading(true);
+      try {
+        const { data } = await api.post('/import/sms', { text: q });
+        const m = data.counts.missing;
+        setMessages((prev) => [...prev, { sender: 'bot', text: m ? `I read ${data.counts.rows} bank transaction(s). ${m} ${m === 1 ? 'is' : 'are'} not in FinanceAI yet. Tick the ones to add.` : `I read ${data.counts.rows} bank transaction(s). All of them are already in FinanceAI.`, importReview: data }]);
+      } catch (err) {
+        setMessages((prev) => [...prev, { sender: 'bot', text: err.response?.data?.error || 'I could not read those messages.', error: true }]);
+      } finally { setLoading(false); }
+      return;
+    }
     // the assistant remembers the last few turns, so "and last month?" works
     const history = messages.filter((_, i) => i > 0).slice(-HISTORY_TURNS).map((m) => ({ role: m.sender === 'user' ? 'user' : 'assistant', text: m.text.slice(0, 1500) }));
     setMessages((prev) => [...prev, { sender: 'user', text: q }]);
     setQuestion('');
     setLoading(true);
     try {
-      const { data } = await api.post('/ai/ask-your-money', { question: q, history });
-      setMessages((prev) => [...prev, { sender: 'bot', text: data.answer, sources: data.sources || [], verified: data.verified, proposal: data.proposal || null }]);
+      const { data } = await api.post('/ai/ask-your-money', { question: q.slice(0, 500), history });
+      setMessages((prev) => [...prev, { sender: 'bot', text: data.answer, sources: data.sources || [], verified: data.verified, proposal: data.proposal || null, toolsUsed: data.toolsUsed || [], importReview: data.importReview || null, chart: data.chart || null }]);
     } catch (err) {
       const msg = err.response?.status === 429 ? err.response.data.error : "Sorry, I couldn't answer that right now. Please try again in a moment.";
       setMessages((prev) => [...prev, { sender: 'bot', text: msg, error: true }]);
     } finally {
       setLoading(false);
     }
+  };
+
+  const attach = async (e) => {
+    const file = e.target.files?.[0]; e.target.value = '';
+    if (!file || loading) return;
+    setMessages((prev) => [...prev, { sender: 'user', text: `📎 ${file.name}` }]);
+    setLoading(true);
+    try {
+      const data = await uploadStatement(file);
+      const m = data.counts.missing;
+      setMessages((prev) => [...prev, { sender: 'bot', text: m ? `I read ${data.counts.rows} transaction(s) from your bank page. ${m} ${m === 1 ? 'is' : 'are'} not in FinanceAI yet.` : `I read ${data.counts.rows} transaction(s). Everything is already in FinanceAI.`, importReview: data }]);
+    } catch (err) {
+      setMessages((prev) => [...prev, { sender: 'bot', text: err.response?.data?.error || err.message || 'I could not read that file.', error: true }]);
+    } finally { setLoading(false); }
   };
 
   const setState = (idx, s) => setProposalState((p) => ({ ...p, [idx]: s }));
@@ -112,7 +146,10 @@ export default function AskYourMoney({ isOpen, onClose }) {
               <p className="text-xs text-slate-500">Answers use numbers calculated from your own data</p>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close" className="p-2 text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition"><X size={20} /></button>
+          <div className="flex items-center gap-1">
+            <button onClick={() => setVoiceOpen(true)} aria-label="Start a voice call" title="Live voice call" className="flex items-center gap-1.5 rounded-xl border border-primary-200 bg-white px-3 py-1.5 text-sm font-semibold text-primary-700 hover:bg-primary-50"><Mic size={15} /> Talk</button>
+            <button onClick={onClose} aria-label="Close" className="p-2 text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition"><X size={20} /></button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 min-h-[180px]" aria-live="polite">
@@ -123,6 +160,11 @@ export default function AskYourMoney({ isOpen, onClose }) {
                 <div className={`p-3.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-words ${m.sender === 'user' ? 'bg-gradient-to-r from-primary-600 to-accent-600 text-white shadow-md' : m.error ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-800 border border-slate-200/60'}`}>
                   {m.text}
                 </div>
+                {m.sender === 'bot' && m.toolsUsed?.length > 0 && (
+                  <div className="mt-1.5 flex items-start gap-1 text-[11px] text-slate-500"><Search size={12} className="mt-0.5 shrink-0" /> Looked at: {m.toolsUsed.map((t) => t.label).join(' · ')}</div>
+                )}
+                {m.sender === 'bot' && m.importReview && <div className="mt-2"><ImportReview review={m.importReview} compact /></div>}
+                {m.sender === 'bot' && m.chart && <div className="mt-2 rounded-2xl border border-slate-200 bg-white p-2"><ForecastChart series={m.chart.series} hasPurchase={m.chart.hasPurchase} hasGoal={m.chart.hasGoal} height={200} /></div>}
                 {m.sender === 'bot' && m.sources?.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="Based on">
                     <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Based on</span>
@@ -164,18 +206,22 @@ export default function AskYourMoney({ isOpen, onClose }) {
 
         <div className="p-3 sm:p-4 border-t border-slate-200 bg-white">
           <form onSubmit={ask} className="flex items-center gap-2">
+            <input ref={fileRef} type="file" hidden accept="image/*,application/pdf,.csv,text/csv" onChange={attach} />
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={loading} aria-label="Attach a passbook photo, statement PDF or CSV" title="Attach passbook / statement"
+              className="p-3 rounded-2xl border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-50"><Paperclip size={18} /></button>
             <label htmlFor="ask-input" className="sr-only">Your question</label>
-            <input id="ask-input" type="text" maxLength={500} autoFocus autoComplete="off" disabled={loading}
+            <input id="ask-input" type="text" maxLength={20000} autoFocus autoComplete="off" disabled={loading}
               placeholder="Ask in English, हिंदी or ગુજરાતી…" value={question} onChange={(e) => setQuestion(e.target.value)}
               className="flex-1 min-w-0 px-4 py-3 bg-slate-100/80 border border-slate-200 rounded-2xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary-500/40 focus:bg-white transition" />
             <button type="submit" aria-label="Send" disabled={loading || !question.trim()} className="p-3 rounded-2xl bg-gradient-to-r from-primary-600 to-accent-600 text-white hover:shadow-lg disabled:opacity-50 transition"><Send size={18} /></button>
           </form>
           <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-slate-500">
             <Info size={12} className="mt-0.5 shrink-0" />
-            To answer, FinanceAI sends your totals per category, goals, top merchants and last few expenses to Google&apos;s Gemini AI. Your name, email and password are never sent.
+            To answer, FinanceAI sends your totals, goals and the results of the lookups it makes (for example matching expenses) to Google&apos;s Gemini AI. Bank SMS and CSV files are read on our server only. Your name, email and password are never sent.
           </p>
         </div>
       </motion.div>
+      <VoiceCall isOpen={voiceOpen} onClose={() => setVoiceOpen(false)} />
     </div>
   );
 }

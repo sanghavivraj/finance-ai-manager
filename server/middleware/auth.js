@@ -14,6 +14,16 @@ const getJwtSecret = () => {
  * and (c) its version number still matches users.token_version. "Sign out everywhere" and a password reset
  * bump that number, which instantly cancels every older token.
  */
+/** The same check for non-HTTP connections (the live voice WebSocket). Returns the user or null. */
+export async function userFromToken(token) {
+  if (typeof token !== 'string' || !token) return null;
+  let decoded;
+  try { decoded = jwt.verify(token, getJwtSecret()); } catch { return null; }
+  const { rows } = await pool.query('SELECT token_version FROM users WHERE id=$1', [decoded.id]);
+  if (!rows[0] || (decoded.tv ?? 0) !== (rows[0].token_version ?? 0)) return null;
+  return decoded;
+}
+
 export const auth = async (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'No token' });

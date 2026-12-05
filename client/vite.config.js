@@ -7,6 +7,6 @@ export default defineConfig({
   server: {
     port: Number(process.env.VITE_PORT) || 3000,
     strictPort: Boolean(process.env.VITE_PORT),
-    proxy: { '/api': process.env.VITE_API || 'http://localhost:5000' },
+    proxy: { '/api': { target: process.env.VITE_API || 'http://localhost:5000', ws: true } },   // ws: the live voice call
   },
 });

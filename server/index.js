@@ -15,7 +15,7 @@ const { runMigrations } = await import('./config/migrate.js');
 const applied = await runMigrations();
 if (applied.length) console.log('🗄️  Applied migrations:', applied.join(', '));
 
-const { default: app } = await import('./app.js');
+const { default: app, allowedOrigins } = await import('./app.js');
 await import('./telegramBot.js');
 
 // METRICS_FILE=path writes one JSON line per second: event-loop delay, database pool use and memory (for load tests)
@@ -35,4 +35,8 @@ if (process.env.METRICS_FILE) {
 }
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 Server on http://localhost:${PORT}`));
+const server = app.listen(PORT, () => console.log(`🚀 Server on http://localhost:${PORT}`));
+// Live voice call (WebSocket at /api/ai/voice). The test stand-in is used only in tests that ask for it.
+const { attachVoiceRelay } = await import('./services/voiceRelay.js');
+const connect = process.env.NODE_ENV === 'test' && process.env.VOICE_FAKE_LIVE === '1' ? (await import('./services/voiceFakeLive.js')).fakeConnect : null;
+attachVoiceRelay(server, { allowedOrigins, connect });

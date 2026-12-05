@@ -13,6 +13,9 @@ import goalRoutes from './routes/goal.routes.js';
 import dnaRoutes from './routes/dna.routes.js';
 import peerRoutes from './routes/peer.routes.js';
 import aiRoutes from './routes/ai.routes.js';
+import importRoutes from './routes/import.routes.js';
+import autopilotRoutes from './routes/autopilot.routes.js';
+import taxRoutes from './routes/tax.routes.js';
 import { pool } from './config/db.js';
 import { invalidateUser } from './ai/cache.js';
 
@@ -22,7 +25,7 @@ const app = express();
 app.use(helmet());
 
 // CORS: only allow configured origins (comma-separated). Defaults to the Vite dev server.
-const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
+export const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
   .split(',')
   .map(o => o.trim());
 app.use(cors({ origin: allowedOrigins }));
@@ -79,7 +82,7 @@ app.use('/api/auth/forgot-password', resetLimiter);
 app.use('/api/auth/reset-password', resetLimiter);
 
 // Any successful change to money data makes this user's cached AI insights stale: drop them
-app.use(['/api/expenses', '/api/incomes', '/api/goals', '/api/budgets', '/api/ai/actions'], (req, res, next) => {
+app.use(['/api/expenses', '/api/incomes', '/api/goals', '/api/budgets', '/api/ai/actions', '/api/import', '/api/tax', '/api/ai/leaks'], (req, res, next) => {
   if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400 && req.user?.id) invalidateUser(req.user.id); });
   next();
 });
@@ -105,6 +108,9 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/goals', goalRoutes);
 app.use('/api/dna', dnaRoutes);
 app.use('/api/peer', peerRoutes);
+app.use('/api/import', importRoutes);
+app.use('/api/autopilot', autopilotRoutes);
+app.use('/api/tax', taxRoutes);
 app.use('/api/ai', aiRoutes);   // AI rate limit lives in ai.routes.js (per user)
 
 // Unknown API routes answer with JSON (not an HTML page)

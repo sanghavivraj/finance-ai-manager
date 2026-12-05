@@ -28,7 +28,8 @@ const query = vi.fn(async (sql, params = []) => {
   if (/FROM categories WHERE LOWER\(name\) = '(\w+)'/.test(s)) { const m = CATS.find((c) => c.toLowerCase() === s.match(/= '(\w+)'/)[1]); return { rows: m ? [{ id: CATS.indexOf(m) + 1, name: m }] : [] }; }
   if (/FROM categories ORDER BY id ASC/.test(s)) return { rows: [{ id: 1, name: 'Food' }] };
   if (/FROM expenses e JOIN categories c.*e\.amount = \$2/.test(s)) return { rows: db.duplicate ? [db.duplicate] : [] };
-  if (/INSERT INTO incomes/.test(s)) { db.incomes.push(params); return { rows: [] }; }
+  if (/INSERT INTO incomes/.test(s)) { db.incomes.push(params); return { rows: [{ id: db.incomes.length }] }; }   // params: user, source, amount, date, is_salary
+  if (/autopilot_rules/.test(s)) return { rows: [] };
   if (/UPDATE users SET monthly_income/.test(s)) { db.userUpdates.push(params); return { rows: [] }; }
   if (/FROM users\s+WHERE telegram_link_code/.test(s)) return { rows: db.link && db.link.hash === params[0] ? [{ id: 9, name: 'Linked Person', email: 'l@e.co' }] : [] };
   if (/UPDATE users SET telegram_id/.test(s)) return { rows: [] };
@@ -93,12 +94,12 @@ describe('Telegram bot: logging expenses by text', () => {
   });
   it('records salary as income and updates the monthly income', async () => {
     await say('salary 50000');
-    expect(db.incomes).toHaveLength(1); expect(db.incomes[0][2]).toBe(50000); expect(db.incomes[0][3]).toBe(true);
+    expect(db.incomes).toHaveLength(1); expect(db.incomes[0][2]).toBe(50000); expect(db.incomes[0][4]).toBe(true);
     expect(db.userUpdates[0][0]).toBe(50000);
   });
   it('records other income without touching monthly income', async () => {
     await say('freelance 8000');
-    expect(db.incomes[0][3]).toBe(false); expect(db.userUpdates).toHaveLength(0);
+    expect(db.incomes[0][4]).toBe(false); expect(db.userUpdates).toHaveLength(0);
   });
   it('maps health words to a real category (not silently to Food)', async () => {
     await say('500 pharmacy');

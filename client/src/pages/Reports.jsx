@@ -1,3 +1,4 @@
+import TaxHelper from '../components/plan/TaxHelper.jsx';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
@@ -125,6 +126,7 @@ export default function Reports() {
           )}
         </div>
       </div>
+      <TaxHelper />
     </motion.div>
   );
 }

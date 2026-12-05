@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import api from '../services/api.js';
 import { useGoals, useRefreshMoney } from '../lib/queries.js';
+import WhatIfPlanner from '../components/plan/WhatIfPlanner.jsx';
+import AutopilotRules from '../components/plan/AutopilotRules.jsx';
 import { formatINR } from '../utils/currency.js';
 import { PiggyBank, Plus, Sparkles, Calendar, Trash2, ArrowUpRight } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -223,6 +225,9 @@ export default function Goals() {
       <DepositDialog goal={goals.find((g) => g.id === depositGoalId) || null} onClose={() => setDepositGoalId(null)} onSubmit={handleDeposit} />
 
       {/* Custom UI Confirmation Modal for Goal Deletion */}
+      <WhatIfPlanner goals={goals} />
+      <AutopilotRules goals={goals} />
+
       <ConfirmModal
         isOpen={!!goalToDelete}
         title="Delete Savings Goal"
