@@ -5,11 +5,9 @@ import { pool } from '../config/db.js';
 import { monthFigures, currentMonth, previousMonth, isTransfer } from './money.js';
 import { buildBriefing, briefingTelegram } from './briefing.js';
 import { detectRecurring } from './recurring.js';
+import { inr, toNumber as num, isoDate as iso } from '../utils/format.js';
 
-const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
-const num = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : 0; };
 export const mdEscape = (v) => String(v ?? '').replace(/([_*`\[])/g, '\\$1');
-const iso = (d) => d.toISOString().split('T')[0];
 /** Week id like 2026-W47 (Monday based). */
 export const weekKey = (d) => {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));

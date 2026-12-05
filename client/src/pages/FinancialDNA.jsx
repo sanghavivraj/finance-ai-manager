@@ -1,3 +1,4 @@
+import { formatINRExact } from '../utils/currency.js';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -246,7 +247,7 @@ export default function FinancialDNA() {
             <div>
               <span className="font-bold text-rose-900 text-sm">Cooling-Off Advice</span>
               <p className="text-rose-700 text-xs mt-0.5">
-                Wait 24 hours before making impulse purchases over ₹{coolingOffAlert.threshold?.toLocaleString('en-IN')}.
+                Wait 24 hours before making impulse purchases over {formatINRExact(coolingOffAlert.threshold)}.
               </p>
             </div>
           </div>

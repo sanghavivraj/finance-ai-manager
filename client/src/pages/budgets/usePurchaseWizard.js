@@ -1,3 +1,4 @@
+import { formatINRExact } from '../../utils/currency.js';
 import { useEffect, useState, useMemo } from 'react';
 import api from '../../services/api.js';
 import toast from 'react-hot-toast';
@@ -91,7 +92,7 @@ export default function usePurchaseWizard({ onClose }) {
     // Category Price Floor Guard: If user entered an unrealistically low price (e.g. ₹11 for bike)
     if (marketData?.isBelowFloor && marketData?.minFloor && amt < marketData.minFloor) {
       const benchmarkPrice = marketData.estimatedPrice || marketData.minFloor;
-      toast(`Adjusting to realistic market benchmark of ₹${benchmarkPrice.toLocaleString('en-IN')} for ${simItem.trim()}`);
+      toast(`Adjusting to realistic market benchmark of ${formatINRExact(benchmarkPrice)} for ${simItem.trim()}`);
       amt = benchmarkPrice;
       setSimAmount(benchmarkPrice.toString());
     }
@@ -126,7 +127,7 @@ export default function usePurchaseWizard({ onClose }) {
     const newPriceStr = newPrice.toString();
     setSimItem(alt.name);
     setSimAmount(newPriceStr);
-    toast.success(`Switched to ${alt.name}! Saves ₹${alt.savings?.toLocaleString('en-IN')} 🎉`);
+    toast.success(`Switched to ${alt.name}! Saves ${formatINRExact(alt.savings)} 🎉`);
     try {
       confetti({
         particleCount: 40,

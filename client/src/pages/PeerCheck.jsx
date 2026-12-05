@@ -1,3 +1,4 @@
+import { formatINRExact } from '../utils/currency.js';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -146,7 +147,7 @@ export default function PeerCheck() {
             Income Tier Comparison
           </span>
           <span className="text-xs text-slate-400 font-medium">
-            Your Monthly Basis: ~₹{effectiveMonthlyIncome?.toLocaleString('en-IN')}/mo
+            Your Monthly Basis: ~{formatINRExact(effectiveMonthlyIncome)}/mo
           </span>
         </div>
 
@@ -165,7 +166,7 @@ export default function PeerCheck() {
               >
                 <div className="text-xs font-bold tracking-wide opacity-90">{tier.tier_name}</div>
                 <div className={`text-xs mt-1 ${isSelected ? 'text-white/80' : 'text-slate-400'}`}>
-                  ₹{Number(tier.min_income).toLocaleString('en-IN')} – {Number(tier.max_income) > 1000000 ? 'Above' : `₹${Number(tier.max_income).toLocaleString('en-IN')}`}
+                  {formatINRExact(Number(tier.min_income))} – {Number(tier.max_income) > 1000000 ? 'Above' : `${formatINRExact(Number(tier.max_income))}`}
                 </div>
               </button>
             );
@@ -269,7 +270,7 @@ export default function PeerCheck() {
                     <div>
                       <span className="font-bold text-slate-800 text-sm">{comp.category}</span>
                       <div className="text-xs text-slate-500">
-                        You: ₹{comp.userAmount?.toLocaleString('en-IN')}/mo • Peer Target: ₹{comp.benchmarkAmount?.toLocaleString('en-IN')}/mo
+                        You: {formatINRExact(comp.userAmount)}/mo • Peer Target: {formatINRExact(comp.benchmarkAmount)}/mo
                       </div>
                     </div>
                   </div>

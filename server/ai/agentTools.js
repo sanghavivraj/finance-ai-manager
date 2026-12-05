@@ -6,9 +6,8 @@ import { detectRecurring } from '../services/recurring.js';
 import { forecast } from '../services/forecast.js';
 import { findLeaks } from '../services/leaks.js';
 import { taxSummary } from '../services/tax.js';
+import { round2 as n, isoDate as iso } from '../utils/format.js';
 
-const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0; };
-const iso = (d) => new Date(d).toISOString().slice(0, 10);
 const str = (v, max = 60) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const int = (v, lo, hi) => { const x = Math.round(Number(v)); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : null; };
 const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v)) ? v : null);

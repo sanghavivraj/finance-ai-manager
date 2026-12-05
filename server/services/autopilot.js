@@ -5,9 +5,9 @@
 import { pool } from '../config/db.js';
 import { depositToGoal } from './ledger.js';
 import { monthFigures, currentMonth } from './money.js';
+import { inr } from '../utils/format.js';
 
 export const RULE_TYPES = ['salary_save', 'budget_alert'];
-const inr = (v) => '₹' + Math.round(v).toLocaleString('en-IN');
 let notifier = null;                                   // (userId, text) => Promise; set by the Telegram bot when it runs
 export const setAutopilotNotifier = (fn) => { notifier = fn; };
 

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { auth } from '../middleware/auth.js';
 import { validate, budget } from '../validation/schemas.js';
-import { list, update, generateWithAI, frictionCheck, marketEstimate } from '../controllers/budget.controller.js';
+import { list, update, generateWithAI } from '../controllers/budget.controller.js';
+import { frictionCheck, marketEstimate } from '../controllers/purchase.controller.js';
 
 const r = Router();
 r.use(auth);

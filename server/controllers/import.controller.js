@@ -1,5 +1,5 @@
 // Bank import: passbook photo, statement PDF/CSV or pasted SMS -> review -> the user applies what they choose.
-import { callGemini, extractJSON, isAIConfigured } from '../ai/geminiClient.js';
+import { callGemini, extractJSON, isAIConfigured, visionModels } from '../ai/geminiClient.js';
 import { parseStatementCSV, parseSmsBatch, rowsFromAI } from '../services/statementParse.js';
 import { reconcile, applyImport } from '../services/reconcile.js';
 
@@ -15,14 +15,11 @@ Rules:
 - If a line is unreadable, leave it out. Never guess a number.
 - The page may be photographed at an angle. Read each printed line straight across: the date, particulars, amount and balance on ONE printed line belong together. Never take a date from the line above or below.
 - Use the running balance to check yourself: each balance = previous balance - withdrawal + deposit.`;
-// Bank pages need the stronger vision model: in our real-photo test the lite model shifted dates by one line
-// on a tilted phone photo (3/16 rows right) while flash read all 16 rows right. Override with GEMINI_VISION_MODELS.
-const VISION_MODELS = () => (process.env.GEMINI_VISION_MODELS ? process.env.GEMINI_VISION_MODELS.split(',').map((m) => m.trim()).filter(Boolean) : ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
 
 /** Read rows out of a photo or PDF with Gemini (vision). Injectable for tests. */
 export async function readStatementWithAI(base64, mimeType, call = callGemini) {
   let raw;
-  try { raw = await call(STATEMENT_PROMPT, { timeoutMs: 60000, perModelMs: 45000, models: VISION_MODELS(), parts: [{ inlineData: { mimeType, data: base64 } }] }); }
+  try { raw = await call(STATEMENT_PROMPT, { timeoutMs: 60000, perModelMs: 45000, models: visionModels(), parts: [{ inlineData: { mimeType, data: base64 } }] }); }
   catch (e) {                                                   // never pass the AI provider's raw error to the user
     console.error('Statement reading failed:', String(e?.message || e).slice(0, 300));
     const err = new Error('Could not read that file right now. Please try again, or upload a CSV.'); err.status = 503; throw err;

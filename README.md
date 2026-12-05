@@ -172,6 +172,39 @@ cd server && npm test      # Vitest + Supertest, no database required
 ```
 GitHub Actions runs server validation + tests and the client build on every push.
 
+## 🗺️ Code map (start here if you are new)
+
+```
+server/
+  index.js               starts everything: migrations, the API, the voice relay, the Telegram bot
+  app.js                 the Express app: security, rate limits, and which URL goes to which route file
+  routes/                one file per area (expenses, incomes, budgets, goals, ai, import, tax, autopilot…): URL -> controller
+  controllers/           reads the request, checks it, calls a service, sends the answer. Keep these thin.
+  services/              the real work, shared by the web app, the AI and the Telegram bot
+    money.js             THE money rules: spent / saved / money left. Every screen uses this.
+    ledger.js            saving expenses, incomes, goal deposits (goals stay in sync, Autopilot runs after)
+    statementParse.js    reading bank CSVs and bank/UPI SMS          reconcile.js   comparing them with saved entries
+    receipt.js           reading a receipt photo                      categoryKeywords.js  how categories are guessed
+    leaks.js / tax.js / forecast.js / autopilot.js / briefing.js      one feature each
+  ai/
+    geminiClient.js      the ONLY place that talks to Gemini (model fallback, images, tool calling)
+    agent.js + agentTools.js   the assistant and the read-only lookups it may use
+    facts.js             numbers the AI may quote, and the checker that flags invented figures
+    actions.js           AI suggestions become signed proposals that run only after the user confirms
+  utils/format.js        inr(), round2(), isoDate() …  use these instead of writing your own
+  migrations/            numbered SQL changes, applied once at start-up
+  scripts/               end-to-end, stress, chaos and real-data tests
+client/src/
+  pages/                 one file per screen;  components/  reusable pieces;  lib/queries.js  all data fetching (React Query)
+  utils/currency.js      formatINR() / formatINRExact();   utils/ui.js  shared form styles
+```
+
+**How one request flows:** `routes/expense.routes.js` → `controllers/expense.controller.js` (check input) → `services/ledger.js` (save in one database transaction) → back to the browser → `lib/queries.js` refreshes every screen.
+
+**Reuse before you write:** money totals → `services/money.js`; saving money → `services/ledger.js`; any AI call → `ai/geminiClient.js`; rupees and dates → `utils/format.js` (server) or `utils/currency.js` (client); category guesses → `services/categoryKeywords.js`.
+
+**Adding a feature, step by step:** 1) put the logic in a new file in `services/` (no Express inside, so it can be tested alone); 2) add a small route + controller that calls it; 3) add a unit test in `server/tests/` and a check in an end-to-end script; 4) for a database change, add the next numbered file in `migrations/`; 5) on the client, fetch it with React Query and add the component.
+
 ## How it is built
 
 ```

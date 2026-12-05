@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import TelegramBot from 'node-telegram-bot-api';
-import { GoogleGenAI } from '@google/genai';
+import { callGemini } from './ai/geminiClient.js';
+import { readReceipt } from './services/receipt.js';
+import { fuelKeywords, retailBrands, donationKeywords, categoryMap, incomeKeywords } from './services/categoryKeywords.js';
 import Groq, { toFile } from 'groq-sdk';
 import axios from 'axios';
 import dotenv from 'dotenv';
@@ -62,74 +64,11 @@ function sanitizeAndParseJson(text) {
 }
 
 // Initialize Gemini & Groq Clients
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || 'fake-key' });
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || 'fake-key' });
 
 console.log('🤖 Telegram Bot is running with AI OCR & Voice Recognition...');
 
-// Smart category mapping fallback dictionary
-const fuelKeywords = [
-  'gas', 'gasoline', 'petrol', 'diesel', 'fuel', 'cng', 'lpg',
-  'ev charging', 'charging', 'petrol pump', 'gas station', 'fuel station',
-  'shell', 'hp petrol', 'indian oil', 'indianoil', 'bpcl', 'ioc', 'iocl',
-  'refuel', 'toll', 'fastag', 'parking'
-];
-
-const retailBrands = [
-  'zara', 'h&m', 'hm', 'myntra', 'uniqlo', 'amazon', 'nike', 'adidas',
-  'puma', 'flipkart', 'snitch', 'westside', 'pantaloons', 'trends',
-  'ajio', 'meesho', 'bewakoof', 'decathlon', 'lifestyle', 'max'
-];
-
-const donationKeywords = [
-  'donation', 'trust', 'sangh', 'temple', 'mandir', 'derasar',
-  'prabhavna', 'daan', 'dan', 'puja', 'pooja', 'ngo', 'charity',
-  'chhatralaya', 'jain sangh', 'sadharan fund', 'samayik', 'annakshetra',
-  'ashram', 'foundation', 'relief fund', 'seva', 'khate'
-];
-
-const categoryMap = {
-  // Food & Dining
-  'food': 'Food', 'meal': 'Food', 'lunch': 'Food', 'dinner': 'Food', 'breakfast': 'Food',
-  'grocery': 'Food', 'groceries': 'Food', 'cafe': 'Food', 'restaurant': 'Food',
-  'swiggy': 'Food', 'zomato': 'Food', 'snack': 'Food', 'snacks': 'Food',
-  'coffee': 'Food', 'tea': 'Food', 'chai': 'Food', 'bakery': 'Food',
-  'mcdonalds': 'Food', 'kfc': 'Food', 'dominos': 'Food', 'starbucks': 'Food',
-
-  // Shopping & Fashion Retail
-  'shopping': 'Shopping', 'shop': 'Shopping', 'buy': 'Shopping', 'clothes': 'Shopping',
-  'clothing': 'Shopping', 'fashion': 'Shopping', 'shoes': 'Shopping', 'electronics': 'Shopping',
-  'apparel': 'Shopping', 'footwear': 'Shopping',
-  ...Object.fromEntries(retailBrands.map(b => [b, 'Shopping'])),
-
-  // Transport & Vehicle Fuel (Gas, Petrol, Diesel, Fuel, CNG strictly to Transport)
-  'transport': 'Transport', 'travel': 'Transport', 'bus': 'Transport', 'train': 'Transport',
-  'uber': 'Transport', 'ola': 'Transport', 'rapido': 'Transport', 'flight': 'Transport',
-  'auto': 'Transport', 'metro': 'Transport', 'cab': 'Transport', 'taxi': 'Transport',
-  'flight ticket': 'Transport', 'train ticket': 'Transport', 'railway': 'Transport',
-  ...Object.fromEntries(fuelKeywords.map(f => [f, 'Transport'])),
-
-  // Bills & Utilities & Religious Donations / Trusts
-  'bills': 'Bills', 'bill': 'Bills', 'electricity': 'Bills', 'water': 'Bills',
-  'internet': 'Bills', 'wifi': 'Bills', 'rent': 'Bills', 'recharge': 'Bills', 'maintenance': 'Bills',
-  'donation': 'Bills', 'charity': 'Bills', 'trust': 'Bills', 'temple': 'Bills',
-  ...Object.fromEntries(donationKeywords.map(d => [d, 'Bills'])),
-
-  // Entertainment
-  'entertainment': 'Entertainment', 'game': 'Entertainment', 'games': 'Entertainment',
-  'movie': 'Entertainment', 'movies': 'Entertainment', 'netflix': 'Entertainment',
-  'fun': 'Entertainment', 'cinema': 'Entertainment', 'bookmyshow': 'Entertainment',
-
-  // Health (there is no separate Health category, so these go under Bills)
-  'health': 'Bills', 'pharmacy': 'Bills', 'gym': 'Bills', 'medicines': 'Bills',
-  'hospital': 'Bills', 'doctor': 'Bills', 'clinic': 'Bills', 'apollo': 'Bills',
-
-  // Savings & Investments
-  'savings': 'Savings', 'save': 'Savings',
-  'investments': 'Investments', 'invest': 'Investments', 'sip': 'Investments', 'mutual fund': 'Investments',
-};
-
-const incomeKeywords = ['salary', 'income', 'freelance', 'bonus', 'payment', 'received'];
+// Category keyword lists live in services/categoryKeywords.js
 
 // Helper to find category ID in DB with mandatory fallback overrides
 async function findCategoryId(categoryName, textContext = '', userId = null, merchant = null) {
@@ -363,28 +302,6 @@ bot.on('callback_query', async (query) => {
   }
 });
 
-// Helper function for Gemini calls with automatic model fallbacks
-async function callGemini(contents) {
-  const models = process.env.GEMINI_MODELS
-    ? process.env.GEMINI_MODELS.split(',').map(m => m.trim()).filter(Boolean)
-    : ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];   // fast model first: a busy model must not make users wait
-  let lastErr = null;
-  for (const model of models) {
-    try {
-      // Give each model 12 seconds; a busy one is skipped instead of freezing the chat
-      const res = await Promise.race([
-        ai.models.generateContent({ model, contents }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 12s')), 12000)),
-      ]);
-      return res;
-    } catch (e) {
-      console.warn(`⚠️ Model ${model} failed: ${e.message}. Trying next fallback...`);
-      lastErr = e;
-    }
-  }
-  throw lastErr;
-}
-
 // ==========================================
 // 📷 FEATURE 1A: PHOTO / RECEIPT OCR HANDLER
 // ==========================================
@@ -430,50 +347,19 @@ bot.on('photo', async (msg) => {
     const response = await axios.get(fileLink, { responseType: 'arraybuffer' });
     const imageBase64 = Buffer.from(response.data).toString('base64');
 
-    // 3. Send to Gemini for OCR Extraction with model fallback
-    const prompt = `You are a financial receipt parser. Extract expense information from this image.
-CATEGORIZATION RULES:
-- "Bills": MUST be used for utility bills (electricity, water, wifi, recharge, rent, maintenance) AND ALL charitable donations, temple trusts, church/mosque donations, religious funds (Daan, Puja, Prabhavna, Sadharan Fund, Sangh receipts), trust payments, and NGO contributions. ALWAYS map donation receipts and religious trusts to "Bills", NEVER "Savings".
-- "Savings": MUST ONLY be used when the user explicitly saves or transfers money into their personal bank savings, emergency fund, fixed deposit (FD), recurring deposit (RD), or wealth goal. NEVER map merchant receipts, temple funds, or donation receipts to "Savings".
-- "Transport": MUST be used for ALL vehicle fuel, gas, petrol, diesel, CNG, EV charging, fuel stations, petrol pumps, cabs (Uber, Ola, Rapido), trains, flights, metro, bus, parking, and tolls.
-- "Shopping": MUST be used for clothes, fashion brands (Zara, H&M, Nike, Uniqlo, Myntra, Amazon, Flipkart, Westside, Snitch, etc.), shoes, electronics, apparel, e-commerce, and retail stores.
-- "Food": Groceries, dining, cafes, restaurants, Swiggy, Zomato, food items, drinks, snacks.
-- "Entertainment": Movies, streaming, events, gaming.
-- "Health": Pharmacy, gym, medicines, hospital, doctor.
-
-Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exact keys:
-{
-  "amount": number (total transaction amount),
-  "category": string (must be one of: Food, Shopping, Transport, Bills, Entertainment, Health, Savings, Investments),
-  "merchant": string or null (store, trust, or vendor name e.g. "Shri Bapunagar Jain Sangh", "Shell", "Zara"),
-  "note": string (short summary of items or description),
-  "date": string (YYYY-MM-DD or today's date)
-}`;
-
-    const geminiRes = await callGemini([
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: 'image/jpeg', data: imageBase64 } },
-          { text: prompt }
-        ]
-      }
-    ]);
-
-    const rawText = geminiRes.text || geminiRes.response?.text() || '{}';
-    console.log('🤖 Gemini OCR Raw Output:', rawText);
-
-    const parsed = sanitizeAndParseJson(rawText);
-
-    if (!(Number.isFinite(Number(parsed.amount)) && Number(parsed.amount) > 0 && Number(parsed.amount) <= 1e9)) {
+    // 3. Read it with the shared receipt reader (same rules as the web app)
+    let receipt;
+    try { receipt = await readReceipt(imageBase64, 'image/jpeg'); }
+    catch (e) {
       await bot.deleteMessage(chatId, processingMsg.message_id);
-      return bot.sendMessage(chatId, "🤔 Could not clearly identify transaction amount from the image. Please try a clearer photo or send text!");
+      if (e.status === 422) return bot.sendMessage(chatId, "🤔 Could not clearly identify transaction amount from the image. Please try a clearer photo or send text!");
+      throw e;
     }
-
-    const amount = parseFloat(parsed.amount);
+    const parsed = { category: receipt.categoryName, merchant: receipt.merchant, note: receipt.note };
+    const amount = receipt.amount;
     const catInfo = await findCategoryId(parsed.category, `${parsed.merchant || ''} ${parsed.note || ''}`, userId, parsed.merchant);
-    const merchant = parsed.merchant && parsed.merchant !== 'N/A' && parsed.merchant !== 'Receipt OCR' ? parsed.merchant : null;
-    const note = parsed.note && parsed.note !== 'Scanned Receipt' ? parsed.note : (merchant || catInfo.name);
+    const merchant = receipt.merchant;
+    const note = receipt.note || merchant || catInfo.name;
 
     await bot.deleteMessage(chatId, processingMsg.message_id);
 
@@ -567,19 +453,18 @@ CATEGORIZATION RULES:
 - "Shopping": MUST be used for clothes, fashion brands (Zara, H&M, Nike, Uniqlo, Myntra, Amazon, Flipkart, Westside, Snitch, etc.), shoes, electronics, apparel, e-commerce, and retail stores.
 - "Food": Groceries, dining, cafes, restaurants, Swiggy, Zomato, food items, drinks, snacks.
 - "Entertainment": Movies, streaming, events, gaming.
-- "Health": Pharmacy, gym, medicines, hospital, doctor.
+- "Bills" also covers pharmacy, gym, medicines, hospital and doctor visits (there is no separate Health category).
 
 Return ONLY a raw, valid JSON object (no markdown codeblocks) with these keys:
 {
   "is_income": boolean (true if income/salary/received, false if expense),
   "amount": number (numeric value),
-  "category": string (one of: Food, Shopping, Transport, Bills, Entertainment, Health, Savings, Investments),
+  "category": string (one of: Food, Shopping, Transport, Bills, Entertainment, Savings, Investments),
   "merchant": string or null (merchant, trust, or brand name if mentioned e.g. "Shell", "Zara", "Jain Sangh"),
   "note": string (short description)
 }`;
 
-    const geminiRes = await callGemini([{ role: 'user', parts: [{ text: prompt }] }]);
-    const rawText = geminiRes.text || geminiRes.response?.text() || '{}';
+    const rawText = (await callGemini(prompt, { timeoutMs: 12000, perModelMs: 12000 })) || '{}';
     const parsed = sanitizeAndParseJson(rawText);
 
     if (!(Number.isFinite(Number(parsed.amount)) && Number(parsed.amount) > 0 && Number(parsed.amount) <= 1e9)) {

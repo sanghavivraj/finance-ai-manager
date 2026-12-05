@@ -3,53 +3,8 @@ import { parseAmount, parseDate, AMOUNT_ERROR } from '../utils/validate.js';
 import { createExpense, deleteExpense, isAssetName, resolveGoalId, adjustGoal, createVaultGoal } from '../services/ledger.js';
 import { rememberMerchant, suggestCategory } from '../services/merchantMemory.js';
 import { autoRebalance } from '../ai/budgetEngine.js';
-import { GoogleGenAI } from '@google/genai';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-let _ai = null;
-function getAI() {
-  if (!_ai && process.env.GEMINI_API_KEY) {
-    _ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  }
-  return _ai;
-}
-
-async function callGemini(contents) {
-  const ai = getAI();
-  if (!ai) throw new Error('GEMINI_API_KEY is not configured on server.');
-  const models = process.env.GEMINI_MODELS
-    ? process.env.GEMINI_MODELS.split(',').map(m => m.trim()).filter(Boolean)
-    : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
-  let lastErr = null;
-  for (const model of models) {
-    try {
-      const res = await ai.models.generateContent({ model, contents });
-      return res;
-    } catch (e) {
-      console.warn(`⚠️ Model ${model} failed in web OCR: ${e.message}. Trying next fallback...`);
-      lastErr = e;
-    }
-  }
-  throw lastErr;
-}
-
-function sanitizeAndParseJson(text) {
-  if (!text) return {};
-  let cleaned = String(text).replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-    cleaned = cleaned.substring(firstBrace, lastBrace + 1);
-  }
-  try {
-    return JSON.parse(cleaned);
-  } catch (err) {
-    console.warn('⚠️ OCR JSON parse warning:', err.message);
-    return {};
-  }
-}
+import { readReceipt } from '../services/receipt.js';
+import { isAIConfigured } from '../ai/geminiClient.js';
 
 export const scanReceipt = async (req, res, next) => {
   try {
@@ -65,52 +20,14 @@ export const scanReceipt = async (req, res, next) => {
       return res.status(413).json({ error: 'That photo is too large. Please use a smaller one.' });
     }
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!isAIConfigured()) {
       return res.status(503).json({ error: 'Receipt scanning is not set up on this server.' });
     }
 
-    const prompt = `You are a financial receipt parser. Extract expense information from this image.
-CATEGORIZATION RULES:
-- "Bills": MUST be used for utility bills (electricity, water, wifi, recharge, rent, maintenance) AND ALL charitable donations, temple trusts, church/mosque donations, religious funds (Daan, Puja, Prabhavna, Sadharan Fund, Sangh receipts), trust payments, and NGO contributions. ALWAYS map donation receipts and religious trusts to "Bills", NEVER "Savings".
-- "Savings": MUST ONLY be used when the user explicitly saves or transfers money into their personal bank savings, emergency fund, fixed deposit (FD), recurring deposit (RD), or wealth goal. NEVER map merchant receipts, temple funds, or donation receipts to "Savings".
-- "Transport": MUST be used for ALL vehicle fuel, gas, petrol, diesel, CNG, EV charging, fuel stations, petrol pumps, cabs (Uber, Ola, Rapido), trains, flights, metro, bus, parking, and tolls.
-- "Shopping": MUST be used for clothes, fashion brands (Zara, H&M, Nike, Uniqlo, Myntra, Amazon, Flipkart, Westside, Snitch, etc.), shoes, electronics, apparel, e-commerce, and retail stores.
-- "Food": Groceries, dining, cafes, restaurants, Swiggy, Zomato, food items, drinks, snacks.
-- "Entertainment": Movies, streaming, events, gaming.
-- Pharmacy, gym, medicines, hospital and doctor visits go under "Bills" (there is no separate Health category).
-
-Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exact keys:
-{
-  "amount": number (total transaction amount),
-  "category": string (must be one of: Food, Shopping, Transport, Bills, Entertainment, Savings, Investments),
-  "merchant": string or null (store, trust, or vendor name e.g. "Shell", "Zara", "McDonald's"),
-  "note": string (short summary of items or description),
-  "date": string (YYYY-MM-DD or today's date)
-}`;
-
-    const geminiRes = await callGemini([
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
-          { text: prompt }
-        ]
-      }
-    ]);
-
-    const rawText = geminiRes.text || geminiRes.response?.text() || '{}';
-    const parsed = sanitizeAndParseJson(rawText);
-
-    const amount = parseAmount(parsed.amount);
-    if (amount === null) {
-      return res.status(422).json({ error: 'Could not clearly identify total amount from receipt photo.' });
-    }
-    const categoryName = parsed.category || 'Shopping';
-    const merchant = parsed.merchant && parsed.merchant !== 'N/A' && parsed.merchant !== 'Receipt OCR' ? parsed.merchant : null;
-    const note = parsed.note && parsed.note !== 'Scanned Receipt' ? parsed.note : (merchant || categoryName);
-    // The model sometimes invents a date: only trust a real, non-future one
-    const parsedDate = parsed.date ? parseDate(parsed.date) : null;
-    const date = parsedDate ? String(parsed.date).slice(0, 10) : new Date().toISOString().split('T')[0];
+    let receipt;
+    try { receipt = await readReceipt(imageBase64, mimeType); }
+    catch (e) { if (e.status === 422) return res.status(422).json({ error: 'Could not clearly identify total amount from receipt photo.' }); throw e; }
+    const { amount, categoryName, merchant, note, date } = receipt;
 
     // Find category ID
     const { rows: categories } = await pool.query(
@@ -133,7 +50,7 @@ Return ONLY a raw, valid JSON object (no markdown, no codeblock) with these exac
       merchant,
       description: note,
       date,
-      raw: parsed,
+      raw: receipt.raw,
     });
   } catch (err) {
     console.error('Scan receipt controller error:', err);

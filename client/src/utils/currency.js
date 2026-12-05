@@ -15,3 +15,5 @@ export const formatINRCompact = (amount) => {
     maximumFractionDigits: 1,
   }).format(amount);
 };
+/** ₹ with Indian grouping, keeping paise when there are any (450.5 -> "₹450.5"). Empty values show "₹0". */
+export const formatINRExact = (amount) => '₹' + (Number.isFinite(Number(amount)) ? Number(amount) : 0).toLocaleString('en-IN');

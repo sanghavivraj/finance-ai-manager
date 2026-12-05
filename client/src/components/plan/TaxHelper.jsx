@@ -1,3 +1,4 @@
+import { inputClass } from '../../utils/ui.js';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -20,7 +21,7 @@ export default function TaxHelper() {
   const exclude = async (id) => { await api.post(`/tax/exclude/${id}`).catch(() => toast.error('Could not remove it')); refresh(); };
   const removeItem = async (id) => { await api.delete(`/tax/items/${id}`).catch(() => toast.error('Could not remove it')); refresh(); };
   const t = q.data;
-  const input = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800';
+  const input = inputClass;
 
   return (
     <section className="glass-card p-5 sm:p-6 space-y-4" aria-label="Tax helper">

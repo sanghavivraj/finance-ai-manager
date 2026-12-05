@@ -1,3 +1,4 @@
+import { formatINRExact } from '../utils/currency.js';
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { compressImage } from '../utils/imageCompressor.js';
@@ -62,7 +63,7 @@ export default function ReceiptUploader({ onParsed, onCancel }) {
       setProgressPercent(100);
 
       toast.success(
-        `Parsed ₹${parseFloat(parsedData.amount).toLocaleString('en-IN')} from ${
+        `Parsed ${formatINRExact(parseFloat(parsedData.amount))} from ${
           parsedData.merchant || parsedData.category || 'Receipt'
         }!`
       );

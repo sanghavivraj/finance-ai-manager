@@ -1,3 +1,4 @@
+import { inputClass } from '../../utils/ui.js';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -27,7 +28,7 @@ export default function AutopilotRules({ goals = [] }) {
   };
   const toggle = async (r) => { await api.patch(`/autopilot/rules/${r.id}`, { enabled: !r.enabled }).catch(() => toast.error('Could not change it')); refresh(); };
   const remove = async (r) => { await api.delete(`/autopilot/rules/${r.id}`).catch(() => toast.error('Could not delete it')); refresh(); };
-  const input = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800';
+  const input = inputClass;
 
   return (
     <section className="glass-card p-5 sm:p-6 space-y-4" aria-label="Autopilot">

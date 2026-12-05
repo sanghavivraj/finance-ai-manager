@@ -1,3 +1,4 @@
+import { formatINRExact } from '../utils/currency.js';
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../services/api.js';
@@ -337,7 +338,7 @@ export default function Expenses({ embedded = false }) {
                       {isAsset ? (
                         <div>
                           <div className="text-base font-extrabold text-emerald-600 tracking-tight">
-                            +₹{parseFloat(e.amount).toLocaleString('en-IN')}
+                            +{formatINRExact(parseFloat(e.amount))}
                           </div>
                           <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.5 rounded-md inline-block mt-0.5">
                             Vault Saved
@@ -345,7 +346,7 @@ export default function Expenses({ embedded = false }) {
                         </div>
                       ) : (
                         <div className="text-base font-extrabold text-red-600 tracking-tight">
-                          -₹{parseFloat(e.amount).toLocaleString('en-IN')}
+                          -{formatINRExact(parseFloat(e.amount))}
                         </div>
                       )}
                     </div>
@@ -394,7 +395,7 @@ export default function Expenses({ embedded = false }) {
         title="Delete Expense"
         message={
           expenseToDelete
-            ? `Are you sure you want to delete "${expenseToDelete.description || 'this expense'}" for ₹${parseFloat(expenseToDelete.amount || 0).toLocaleString('en-IN')}? This action cannot be undone.`
+            ? `Are you sure you want to delete "${expenseToDelete.description || 'this expense'}" for ${formatINRExact(parseFloat(expenseToDelete.amount || 0))}? This action cannot be undone.`
             : ''
         }
         confirmText="Delete Expense"

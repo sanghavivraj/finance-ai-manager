@@ -4,6 +4,7 @@
 // Limits and section numbers: Income-tax Act, 2025 (in force from 1 April 2026) renumbered the sections but kept the limits.
 // Check the Income Tax Department before relying on them, and update this table when the law changes.
 import { pool } from '../config/db.js';
+import { round2 as n, isoDate as iso } from '../utils/format.js';
 
 export const SECTIONS = {
   '80C': { newSection: '123', name: 'Investments & payments (PPF, ELSS, EPF/VPF, life insurance, tuition fees, home-loan principal, NSC, SSY, 5-year tax-saver FD)', limit: 150000,
@@ -13,8 +14,6 @@ export const SECTIONS = {
   '80CCD(1B)': { newSection: null, name: 'Extra NPS contribution (on top of 80C)', limit: 50000, match: /\b(nps|national pension)\b/i },
   RENT: { newSection: null, name: 'Rent paid (for HRA, or 80GG if you get no HRA)', limit: null, match: /\b(rent|house rent|landlord)\b/i },
 };
-const n = (v) => Math.round(parseFloat(v) * 100) / 100;
-const iso = (d) => new Date(d).toISOString().slice(0, 10);
 
 /** Tax year that contains `date`: 2026 means 1 Apr 2026 – 31 Mar 2027. */
 export function taxYear(date = new Date()) {

@@ -1,3 +1,5 @@
+import { inputClass } from '../../utils/ui.js';
+import { formatINRExact } from '../../utils/currency.js';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LineChart as ChartIcon, Loader2 } from 'lucide-react';
@@ -24,7 +26,7 @@ export default function WhatIfPlanner({ goals = [] }) {
     setQuery(p);
   };
   const d = q.data;
-  const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500/40';
+  const input = `${inputClass} w-full`;
   return (
     <section className="glass-card p-5 sm:p-6 space-y-4" aria-label="What-if planner">
       <div className="flex items-center gap-2"><ChartIcon size={18} className="text-primary-600" /><h3 className="text-lg font-bold text-slate-800">What-if planner</h3></div>
@@ -48,8 +50,8 @@ export default function WhatIfPlanner({ goals = [] }) {
           <ForecastChart series={d.series} hasPurchase={!!d.purchase} hasGoal={d.extraMonthly > 0} />
           <p className="text-sm leading-relaxed text-slate-700">{d.explanation}</p>
           <div className="flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">Usual income ₹{Math.round(d.averages.income).toLocaleString('en-IN')}/month</span>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">Usual spending ₹{Math.round(d.averages.living).toLocaleString('en-IN')}/month</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">Usual income {formatINRExact(Math.round(d.averages.income))}/month</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">Usual spending {formatINRExact(Math.round(d.averages.living))}/month</span>
             {d.reachWithPlan && <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">Goal reached: {d.reachWithPlan}</span>}
             {d.purchase && d.purchase.inRange && <span className={`rounded-full px-3 py-1 font-semibold ${d.purchase.affordable ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>Purchase: {d.purchase.affordable ? 'affordable' : 'too early'}</span>}
           </div>

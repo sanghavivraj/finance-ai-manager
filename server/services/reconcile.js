@@ -5,24 +5,14 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { pool } from '../config/db.js';
 import { merchantKey, suggestCategory } from './merchantMemory.js';
+import { BANK_TEXT_RULES as RULES } from './categoryKeywords.js';
 import { createExpense, createIncome, deleteExpense, setExpenseAmount } from './ledger.js';
+import { isoDate as iso, round2 as num } from '../utils/format.js';
 
 const secret = () => { if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not set'); return process.env.JWT_SECRET; };
 const DAY = 864e5;
 const days = (a, b) => Math.abs(new Date(a) - new Date(b)) / DAY;
-const iso = (d) => new Date(d).toISOString().slice(0, 10);
-const num = (v) => Math.round(parseFloat(v) * 100) / 100;
 
-// Plain-word category guesses when this user has no history with the merchant yet
-const RULES = [
-  ['Investments', /\b(sip|zerodha|groww|upstox|mutual fund|\bmf\b|ppf|nps|stocks?|demat|kuvera|coin by)\b/i],
-  ['Savings', /\b(fixed deposit|recurring deposit|\bfd\b|\brd\b|to savings|sweep)\b/i],
-  ['Food', /\b(swiggy|zomato|blinkit|zepto|instamart|bigbasket|dmart|grocer|restaurant|cafe|food|dominos|mcdonald|kfc|pizza|bakery|starbucks|chai|dunzo)\b/i],
-  ['Transport', /\b(uber|ola|rapido|metro|irctc|railway|petrol|fuel|diesel|cng|hpcl|bpcl|iocl|indian oil|shell|fastag|toll|parking|redbus|indigo|air india|makemytrip)\b/i],
-  ['Shopping', /\b(amazon|flipkart|myntra|ajio|nykaa|zara|h&m|meesho|reliance trends|croma|decathlon|tata cliq|lifestyle|westside|snitch)\b/i],
-  ['Entertainment', /\b(netflix|spotify|hotstar|prime video|bookmyshow|pvr|inox|youtube|sony liv|zee5|steam|playstation)\b/i],
-  ['Bills', /\b(electricity|bescom|msedcl|tata power|adani|airtel|jio|vodafone|\bvi\b|bsnl|broadband|recharge|rent|emi|loan|insurance|lic|premium|hospital|pharmacy|apollo|medplus|clinic|gas|water bill|maintenance|society|school|fees|atm)\b/i],
-];
 
 async function categoriesFor(userId, db) {
   const { rows } = await db.query(`SELECT c.id, c.name FROM categories c

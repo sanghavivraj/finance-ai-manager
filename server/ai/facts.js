@@ -3,8 +3,8 @@
 import { pool } from '../config/db.js';
 import { monthFigures, livingSeries, currentMonth, previousMonth, daysInMonth, isTransfer } from '../services/money.js';
 import { detectRecurring } from '../services/recurring.js';
+import { round2 as n } from '../utils/format.js';
 
-const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0; };
 
 export async function buildFacts(userId, now = new Date()) {
   const cur = currentMonth(now), prev = previousMonth(cur);

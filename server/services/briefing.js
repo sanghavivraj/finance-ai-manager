@@ -7,10 +7,8 @@ import { findLeaks } from './leaks.js';
 import { proposeAction } from '../ai/actions.js';
 import { callGemini, isAIConfigured, extractJSON } from '../ai/geminiClient.js';
 import { unverifiedFigures, moneyNumbersIn } from '../ai/facts.js';
+import { round2 as n, inr, isoDate as iso } from '../utils/format.js';
 
-const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0; };
-const inr = (v) => '₹' + Math.round(v).toLocaleString('en-IN');
-const iso = (d) => new Date(d).toISOString().slice(0, 10);
 const round100 = (v) => Math.floor(v / 100) * 100;
 
 export async function computeBriefing(userId, now = new Date(), db = pool) {

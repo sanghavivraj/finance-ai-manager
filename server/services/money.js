@@ -7,6 +7,7 @@
 // Dashboard, health score, DNA, Peer Check, month comparison, the AI facts and the Telegram bot all use this
 // file, so they can never disagree again.
 import { pool } from '../config/db.js';
+import { toNumber as num } from '../utils/format.js';
 
 export const TRANSFER_CATEGORIES = ['savings', 'investments'];
 export const isTransfer = (name) => TRANSFER_CATEGORIES.includes(String(name || '').toLowerCase());
@@ -18,7 +19,6 @@ export const currentMonth = (d = new Date()) => ({ month: d.getMonth() + 1, year
 export const previousMonth = ({ month, year }) => (month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year });
 export const daysInMonth = ({ month, year }) => new Date(year, month, 0).getDate();
 
-const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 
 /** Totals and per-category numbers for one calendar month. */
 export async function monthFigures(userId, { month, year } = currentMonth(), db = pool) {

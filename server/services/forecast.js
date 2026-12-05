@@ -2,8 +2,8 @@
 // (save an extra amount every month, buy something in a chosen month, reach a target or goal).
 import { pool } from '../config/db.js';
 import { monthFigures } from './money.js';
+import { round2 as n } from '../utils/format.js';
 
-const n = (v) => Math.round(Number(v) * 100) / 100;
 const label = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'short', year: '2-digit' });
 
 /** Pure: history = [{income, living, saved}] (oldest first, months with data only).

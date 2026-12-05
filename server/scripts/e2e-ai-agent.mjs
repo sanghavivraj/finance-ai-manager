@@ -16,7 +16,7 @@ const T = reg.data.token; const cats = (await call('GET', '/api/categories', T))
 await call('POST', '/api/incomes', T, { source: 'Salary', amount: 60000, date: iso(daysAgo(0)) });
 let weekendTotal = 0, allTotal = 0;
 for (let k = 0; k < 14; k++) {
-  const d = daysAgo(k), amt = 200 + k * 10, weekend = [0, 6].includes(d.getDay());
+  const d = daysAgo(k), amt = 200 + k * 10, weekend = [0, 6].includes(new Date(`${iso(d)}T12:00:00Z`).getUTCDay());   // the weekday of the date that is actually saved
   await call('POST', '/api/expenses', T, { category_id: cat('Food'), amount: amt, merchant: 'Swiggy', date: iso(d) });
   allTotal += amt; if (weekend) weekendTotal += amt;
 }

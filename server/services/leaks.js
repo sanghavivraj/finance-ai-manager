@@ -1,10 +1,9 @@
 // Money leak finder: subscriptions that got more expensive, the same charge twice, and refunds that never came.
 import { pool } from '../config/db.js';
 import { merchantKey } from './merchantMemory.js';
+import { round2 as n, isoDate as iso } from '../utils/format.js';
 
 const DAY = 864e5;
-const n = (v) => Math.round(parseFloat(v) * 100) / 100;
-const iso = (d) => new Date(d).toISOString().slice(0, 10);
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 /** Pure. A merchant charged at a regular rhythm whose latest charge is higher than its usual price. */

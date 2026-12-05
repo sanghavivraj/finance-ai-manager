@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Info, Percent, ShieldCheck, Sparkles, Target } from 'lucide-react';
-import { formatINR } from '../../../utils/currency.js';
+import { formatINR, formatINRExact } from '../../../utils/currency.js';
 
 export default function StepPlan({ w }) {
   const { close, dynamicMetrics, setShowFormulaModal, setShowFormulaTooltip, setTargetMonths, setWizardStep, showFormulaTooltip, simResult, simulating, targetMonths, wizardStep } = w;
@@ -213,7 +213,7 @@ export default function StepPlan({ w }) {
                       <div className="space-y-2">
                         <div className="text-[11px] text-amber-300 uppercase tracking-wider font-bold flex items-center gap-1.5">
                           <AlertTriangle size={13} />
-                          Required Adjustments (₹{dynamicMetrics.shortfall?.toLocaleString('en-IN')}/mo shortfall)
+                          Required Adjustments ({formatINRExact(dynamicMetrics.shortfall)}/mo shortfall)
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {dynamicMetrics.categoryCuts.map((cut, idx) => (
@@ -223,8 +223,8 @@ export default function StepPlan({ w }) {
                                 <div className="text-[10px] text-slate-400">Cut {cut.percentCut}%</div>
                               </div>
                               <div className="text-right">
-                                <div className="text-sm font-black text-rose-400">-₹{cut.cutAmount.toLocaleString('en-IN')}</div>
-                                <div className="text-[10px] text-slate-400">New: ₹{cut.newBudget.toLocaleString('en-IN')}</div>
+                                <div className="text-sm font-black text-rose-400">-{formatINRExact(cut.cutAmount)}</div>
+                                <div className="text-[10px] text-slate-400">New: {formatINRExact(cut.newBudget)}</div>
                               </div>
                             </div>
                           ))}

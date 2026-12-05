@@ -5,9 +5,9 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../config/db.js';
 import { parseAmount, parseDate } from '../utils/validate.js';
 import { createExpense, depositToGoal, setBudgetForCategory } from '../services/ledger.js';
+import { inrExact as inr } from '../utils/format.js';
 
 const secret = () => { if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not set'); return process.env.JWT_SECRET; };
-const inr = (n) => '₹' + Number(n).toLocaleString('en-IN');
 export const ACTION_TYPES = ['set_budget', 'add_expense', 'deposit_goal', 'create_rule'];
 
 async function findCategory(userId, name, db = pool) {

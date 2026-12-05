@@ -32,6 +32,19 @@ function getAI() {
 
 export const isAIConfigured = () => Boolean(process.env.GEMINI_API_KEY);
 
+/** The one shared Gemini client (null when no key is set). Everything that talks to Gemini goes through this file. */
+export const getGeminiClient = () => getAI();
+
+/** Models for reading images (receipts and passbook pages). Order chosen by real measurements (Dec 2026):
+ *  gemini-3.5-flash read receipts right in ~3 s and a tilted passbook photo 16/16; 3.6-flash was right but ~11-25 s;
+ *  3.8-flash timed out under load; flash-lite is fast but shifted dates on tilted photos (3/16), so it is the last fallback.
+ *  Every model stays in the list. Override with GEMINI_VISION_MODELS (or GEMINI_MODELS for receipts, as before). */
+export const visionModels = (kind = 'statement') => {
+  if (process.env.GEMINI_VISION_MODELS) return process.env.GEMINI_VISION_MODELS.split(',').map((m) => m.trim()).filter(Boolean);
+  if (kind === 'receipt' && process.env.GEMINI_MODELS) return process.env.GEMINI_MODELS.split(',').map((m) => m.trim()).filter(Boolean);
+  return ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+};
+
 // ─── Multi-model resilient caller ───────────────────────────────────────────
 /**
  * Call Gemini with automatic model failover and fast Google Search Grounding.

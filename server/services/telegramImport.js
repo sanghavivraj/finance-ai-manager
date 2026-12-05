@@ -8,13 +8,13 @@ import { readStatementWithAI } from '../controllers/import.controller.js';
 import { confirmAction } from '../ai/actions.js';
 import { invalidateUser } from '../ai/cache.js';
 import { isAIConfigured } from '../ai/geminiClient.js';
+import { inrExact as inr } from '../utils/format.js';
 
 const pending = new Map();                                     // short id -> { kind, userId, chatId, data, expires }
 const keep = (entry, ms) => { const id = crypto.randomBytes(6).toString('hex'); pending.set(id, { ...entry, expires: Date.now() + ms }); return id; };
 const take = (id) => { const p = pending.get(id); if (!p || p.expires < Date.now()) { pending.delete(id); return null; } return p; };
 setInterval(() => { for (const [k, v] of pending) if (v.expires < Date.now()) pending.delete(k); }, 10 * 60 * 1000).unref();
 
-const inr = (v) => '₹' + Number(v).toLocaleString('en-IN');
 const esc = (v) => String(v ?? '').replace(/([_*`\[])/g, '\\$1');
 
 export const isStatementCaption = (caption) => /passbook|statement|bank|पासबुक|સ્ટેટમેન્ટ|પાસબુક/i.test(caption || '');
