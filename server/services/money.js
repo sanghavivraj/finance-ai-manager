@@ -24,15 +24,15 @@ const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0;
 export async function monthFigures(userId, { month, year } = currentMonth(), db = pool) {
   const [inc, split, cats, buds] = await Promise.all([
     db.query(`SELECT COALESCE(SUM(amount), 0) AS total FROM incomes
-              WHERE user_id=$1 AND EXTRACT(MONTH FROM date)=$2 AND EXTRACT(YEAR FROM date)=$3`, [userId, month, year]),
+              WHERE user_id=$1 AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month'`, [userId, month, year]),
     db.query(`SELECT COALESCE(SUM(e.amount) FILTER (WHERE LOWER(c.name) NOT IN ${TRANSFER_SQL}), 0) AS living,
                      COALESCE(SUM(e.amount) FILTER (WHERE LOWER(c.name) IN ${TRANSFER_SQL}), 0) AS saved
               FROM expenses e JOIN categories c ON c.id = e.category_id
-              WHERE e.user_id=$1 AND EXTRACT(MONTH FROM e.date)=$2 AND EXTRACT(YEAR FROM e.date)=$3`, [userId, month, year]),
+              WHERE e.user_id=$1 AND e.date >= make_date($3::int, $2::int, 1) AND e.date < make_date($3::int, $2::int, 1) + interval '1 month'`, [userId, month, year]),
     db.query(`SELECT c.id AS category_id, c.name AS category_name, COALESCE(SUM(e.amount), 0) AS spent
               FROM categories c
               LEFT JOIN expenses e ON e.category_id = c.id AND e.user_id = $1
-                AND EXTRACT(MONTH FROM e.date) = $2 AND EXTRACT(YEAR FROM e.date) = $3
+                AND e.date >= make_date($3::int, $2::int, 1) AND e.date < make_date($3::int, $2::int, 1) + interval '1 month'
               WHERE NOT EXISTS (SELECT 1 FROM user_disabled_categories udc WHERE udc.user_id = $1 AND udc.category_id = c.id)
               GROUP BY c.id, c.name ORDER BY spent DESC`, [userId, month, year]),
     db.query(`SELECT b.*, c.name AS category_name FROM budgets b JOIN categories c ON c.id = b.category_id

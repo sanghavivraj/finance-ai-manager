@@ -8,6 +8,7 @@ export const pool = new pg.Pool({
   user: process.env.DB_USER || 'postgres',
   password: process.env.DB_PASS || 'postgres',
   database: process.env.DB_NAME || 'finance_manager',
+  max: Number(process.env.PG_POOL_MAX) || 10,   // connections per server process
 });
 
 pool.on('error', e => console.error('DB error', e));

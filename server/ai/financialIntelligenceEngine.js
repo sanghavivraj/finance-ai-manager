@@ -30,8 +30,7 @@ class FinancialIntelligenceEngine {
       `SELECT COALESCE(SUM(amount), 0) as total 
        FROM incomes 
        WHERE user_id=$1 
-       AND EXTRACT(MONTH FROM date)=$2 
-       AND EXTRACT(YEAR FROM date)=$3`,
+       AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month'`,
       [this.userId, currentMonth, currentYear]
     );
 
@@ -71,8 +70,7 @@ class FinancialIntelligenceEngine {
            FROM expenses 
            WHERE user_id=$1 
            AND category_id=$2 
-           AND EXTRACT(MONTH FROM date)=$3 
-           AND EXTRACT(YEAR FROM date)=$4`,
+           AND date >= make_date($4::int, $3::int, 1) AND date < make_date($4::int, $3::int, 1) + interval '1 month'`,
           [this.userId, budget.category_id, currentMonth, currentYear]
         );
 

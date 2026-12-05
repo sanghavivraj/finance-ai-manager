@@ -112,7 +112,7 @@ export const getFinancialDNA = async (req, res, next) => {
        FROM budgets b
        JOIN categories bc ON bc.id = b.category_id
        LEFT JOIN expenses e ON e.category_id = b.category_id AND e.user_id = b.user_id
-         AND EXTRACT(MONTH FROM e.date) = b.month AND EXTRACT(YEAR FROM e.date) = b.year
+         AND e.date >= make_date(b.year, b.month, 1) AND e.date < make_date(b.year, b.month, 1) + interval '1 month'
        WHERE b.user_id = $1 AND (b.year * 12 + b.month) >= (EXTRACT(YEAR FROM CURRENT_DATE) * 12 + EXTRACT(MONTH FROM CURRENT_DATE) - 2)
          AND LOWER(bc.name) NOT IN ('savings', 'investments')
        GROUP BY b.id`,

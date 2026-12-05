@@ -24,7 +24,8 @@ let _aiInstance = null;
 
 function getAI() {
   if (!_aiInstance && process.env.GEMINI_API_KEY) {
-    _aiInstance = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    // GEMINI_BASE_URL points the client at another endpoint (a proxy, or a local mock in load tests)
+    _aiInstance = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, ...(process.env.GEMINI_BASE_URL ? { httpOptions: { baseUrl: process.env.GEMINI_BASE_URL } } : {}) });
   }
   return _aiInstance;
 }

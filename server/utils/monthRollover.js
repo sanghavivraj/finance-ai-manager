@@ -25,7 +25,7 @@ export async function ensureMonthSetup(userId, now = new Date()) {
       if (gate.rowCount === 0) return;
 
       const { rows: inc } = await c.query(
-        `SELECT 1 FROM incomes WHERE user_id=$1 AND EXTRACT(MONTH FROM date)=$2 AND EXTRACT(YEAR FROM date)=$3 LIMIT 1`,
+        `SELECT 1 FROM incomes WHERE user_id=$1 AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month' LIMIT 1`,
         [userId, month, year]
       );
       if (inc.length === 0) {

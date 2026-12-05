@@ -35,8 +35,7 @@ export const list = async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT * FROM incomes 
        WHERE user_id=$1 
-       AND EXTRACT(MONTH FROM date)=$2 
-       AND EXTRACT(YEAR FROM date)=$3
+       AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month'
        ORDER BY date DESC`,
       [req.user.id, currentMonth, currentYear]
     );

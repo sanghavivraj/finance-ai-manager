@@ -1,4 +1,6 @@
-import bcrypt from 'bcryptjs';
+// Native bcrypt hashes on libuv worker threads, so a sign-up storm no longer freezes every other request.
+// It reads the older bcryptjs hashes ($2a$) too, so existing passwords keep working.
+import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { pool } from '../config/db.js';

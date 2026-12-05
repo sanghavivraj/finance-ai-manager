@@ -19,7 +19,8 @@ console.log('🔑 Gemini API Key:', process.env.GEMINI_API_KEY ? 'Loaded' : 'MIS
 console.log('🔑 Groq API Key:', process.env.GROQ_API_KEY ? 'Loaded' : 'MISSING!');
 
 // Initialize bot
-const bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN, { polling: true });
+// No token (tests, local runs without a bot): create the bot without polling, so it does not retry every second
+const bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN || 'disabled', { polling: Boolean(process.env.TELEGRAM_BOT_TOKEN) });
 
 // Prevent 409 Conflict loops on Polling Error
 // Escape Telegram legacy-Markdown control characters in user/AI-provided text

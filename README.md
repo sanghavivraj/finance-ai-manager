@@ -187,3 +187,53 @@ server/
 | Browser end to end | `cd client && BASE=http://localhost:3012 npm run test:e2e` |
 
 Start the test API with `REGISTER_RATE_MAX=5000 RESET_RATE_MAX=5000` (the tests create many users) and **never against your real database**. Optional settings: `AI_DAILY_LIMIT` (AI questions per user per day, default 150), `LOG_REQUESTS=1` (one JSON log line per request), `GET /api/health/deep` for uptime monitors.
+
+## 🔥 Load and stress testing
+
+We pushed FinanceAI until it broke, found why, fixed it, and ran the same test again.
+
+**How it was tested**
+- Fake users, each with their own account and login, used the app like real people about every 5 seconds: add, edit and delete expenses, add income, deposit to goals, change budgets, open the dashboard, reports, Financial DNA and Peer Check, ask the AI, and try to touch other users' data (always refused).
+- The database held 100,005 accounts and 2.25 million expenses, including 5 heavy accounts with 250,000 expenses each.
+- The AI, Telegram and email were replaced by local stand-ins, so only this app was tested. Everything ran on a scratch database, never on real data.
+- Stages: logins and sign-ups storm, step-up until it breaks, sudden 4x crowd, 15-minute soak, recovery without restart, and a money audit.
+- Speed target: 95% of reads and writes under 0.5 s with under 1% errors.
+- All of it ran on one laptop (app, database and load generator sharing 10 CPU cores), so a real server will give different absolute numbers.
+
+**Results (measured)**
+
+| | Before fixes | After fixes |
+| --- | --- | --- |
+| Most active users within the speed target | under 2,000 | **6,000** |
+| Breaking point (half of requests fail) | 14,000 users, 0 writes saved | **19,000 users**, still ~500 writes/s saved |
+| Most successful requests per second | ~755 | **~1,861** |
+| Most saved writes per second | 209 | **562** |
+| Recovery after overload, no restart | 61 s | **~1 s** |
+| Logins per second | 70–109 | **138–186** |
+| Sign-ups per second | 74–100 | **139–156** |
+
+- **Sudden crowd** (4,000 → 16,000 users at once): no crash, no timeouts, p95 0.11 s, back to normal at once.
+- **Soak** (5,000 users for 15 minutes): 99.67% success, p95 0.09 s, memory flat (no leaks).
+- **Money audit** after all runs: every goal balance equals its confirmed deposits, dashboard balances match the database, 0 lost or duplicated writes in the clean audited run, and 0 leaks in 43,332 attempts to change another user's data. Requests refused with "busy" (503) were never saved.
+
+**Problems found and fixed**
+1. No index on incomes: every income lookup read the whole table. Added an index (migration 006).
+2. Login looked up `LOWER(email)` without a matching index: every login read every user. Added an index (migration 007), 29 ms → 0.02 ms.
+3. Monthly totals used `EXTRACT(MONTH FROM date)`, which cannot use an index: heavy accounts read all their expenses. Rewritten as date ranges with the same results.
+4. Endless waiting line for database connections: under overload every request timed out. Now the server answers "busy, try again" (503) at once when too many requests are waiting, so the rest stay fast.
+5. Login lockout bug: about 20 people logging in at once from one network locked everyone out, even with correct passwords. Failed logins are now counted per network and email; wrong-password protection still works.
+6. Password hashing used only 4 threads. Now one per CPU core (same hash strength).
+
+**Next bottleneck:** one Node.js process uses 100% of one CPU core. Running several server processes is the next step.
+
+**Run it yourself** (scratch database only; the scripts refuse to run against `finance_manager`):
+
+```bash
+cd server
+DB_NAME=finance_chaos USERS=100000 HISTORY=10 WHALES=5 WHALE_ROWS=250000 node scripts/chaos/seed.mjs
+MOCK_LATENCY_MS=800 node scripts/chaos/mock-gemini.mjs &          # local stand-in for the AI
+# start the API with DB_NAME=finance_chaos GEMINI_API_KEY=mock GEMINI_BASE_URL=http://localhost:5099 METRICS_FILE=metrics.jsonl
+BASE=http://localhost:5051 node scripts/chaos/auth-storm.mjs
+OUT=out MODE=ramp START=2000 STEP=2000 FINE_STEP=1000 METRICS_FILE=metrics.jsonl node scripts/chaos/run.mjs
+JOURNALS=out BASE=http://localhost:5051 node scripts/chaos/audit.mjs
+```

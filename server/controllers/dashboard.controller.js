@@ -85,8 +85,7 @@ export const report = async (req, res, next) => {
        FROM categories c
        LEFT JOIN expenses e ON e.category_id = c.id 
          AND e.user_id = $1 
-         AND EXTRACT(MONTH FROM e.date) = $2 
-         AND EXTRACT(YEAR FROM e.date) = $3
+         AND e.date >= make_date($3::int, $2::int, 1) AND e.date < make_date($3::int, $2::int, 1) + interval '1 month'
        LEFT JOIN budgets b ON b.category_id = c.id 
          AND b.user_id = $1 
          AND b.month = $2 

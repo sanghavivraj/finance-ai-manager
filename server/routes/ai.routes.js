@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { auth } from '../middleware/auth.js';
 import { validate, ai } from '../validation/schemas.js';
 import {
@@ -13,11 +14,23 @@ import {
 const r = Router();
 r.use(auth);
 
-r.post('/ask-your-money', validate(ai.ask), askMoney);
+// Counted per user, not per network: people sharing one Wi-Fi (an office, a college) no longer share one limit.
+// Only routes that call the AI model are limited; plain database reads such as /recurring are not.
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: Number(process.env.AI_RATE_MAX) || 60,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many AI requests. Please slow down.' },
+});
+
+
+r.post('/ask-your-money', aiLimiter, validate(ai.ask), askMoney);
 r.post('/actions/confirm', validate(ai.confirm), confirmProposal);
 r.get('/recurring', recurringPayments);
-r.get('/proactive-insights', proactiveInsights);
-r.get('/goal-intelligence', goalIntelligence);
-r.get('/what-changed', whatChanged);
+r.get('/proactive-insights', aiLimiter, proactiveInsights);
+r.get('/goal-intelligence', aiLimiter, goalIntelligence);
+r.get('/what-changed', aiLimiter, whatChanged);
 
 export default r;

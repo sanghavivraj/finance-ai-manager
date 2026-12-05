@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import authRoutes from './routes/auth.routes.js';
 import incomeRoutes from './routes/income.routes.js';
 import expenseRoutes from './routes/expense.routes.js';
@@ -39,16 +39,14 @@ const makeAuthLimiter = (max, extra = {}) => rateLimit({
   ...extra,
 });
 // Login: only failed attempts count, so normal use never gets locked out
-const loginLimiter = makeAuthLimiter(20, { skipSuccessfulRequests: true });
+// Login: only failed attempts count, per network address AND email. Keyed by IP alone, 20 people logging in at the
+// same moment behind one office/college network locked everyone out (found by the load test).
+const loginLimiter = makeAuthLimiter(Number(process.env.LOGIN_RATE_MAX) || 20, {   // LOGIN_RATE_MAX is for automated test runs only
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${String(req.body?.email || '').trim().toLowerCase().slice(0, 254)}`,
+});
 const registerLimiter = makeAuthLimiter(Number(process.env.REGISTER_RATE_MAX) || 20);   // REGISTER_RATE_MAX lets automated test runs create many users
 const resetLimiter = makeAuthLimiter(Number(process.env.RESET_RATE_MAX) || 10);   // RESET_RATE_MAX is for automated test runs only
-const aiLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 60, // AI answers are cached server-side, so this mainly stops abuse
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many AI requests. Please slow down.' },
-});
 
 // Every request gets an id (returned in X-Request-Id) so a problem report can be traced in the logs.
 // Set LOG_REQUESTS=1 (or run in production) to print one JSON line per API request.
@@ -86,6 +84,18 @@ app.use(['/api/expenses', '/api/incomes', '/api/goals', '/api/budgets', '/api/ai
   next();
 });
 
+// Load shedding: when too many requests are already waiting for a database connection, answer at once with
+// 503 + Retry-After instead of queueing forever (found by the load test: an unbounded queue made EVERY request
+// time out under overload). Nothing has been read or written yet, so refusing is always safe.
+const MAX_DB_QUEUE = Number(process.env.MAX_DB_QUEUE) || 200;
+app.use('/api', (req, res, next) => {
+  if (pool.waitingCount > MAX_DB_QUEUE) {
+    res.setHeader('Retry-After', '2');
+    return res.status(503).json({ error: 'The server is busy right now. Please try again in a moment.' });
+  }
+  next();
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/incomes', incomeRoutes);
 app.use('/api/expenses', expenseRoutes);
@@ -95,7 +105,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/goals', goalRoutes);
 app.use('/api/dna', dnaRoutes);
 app.use('/api/peer', peerRoutes);
-app.use('/api/ai', aiLimiter, aiRoutes);
+app.use('/api/ai', aiRoutes);   // AI rate limit lives in ai.routes.js (per user)
 
 // Unknown API routes answer with JSON (not an HTML page)
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

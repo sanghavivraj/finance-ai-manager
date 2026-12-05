@@ -30,8 +30,7 @@ export const list = async (req, res, next) => {
       `SELECT COALESCE(SUM(amount), 0) as total 
        FROM incomes 
        WHERE user_id=$1 
-       AND EXTRACT(MONTH FROM date)=$2 
-       AND EXTRACT(YEAR FROM date)=$3`,
+       AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month'`,
       [userId, month, year]
     );
 
@@ -45,8 +44,7 @@ export const list = async (req, res, next) => {
            FROM expenses 
            WHERE user_id=$1 
            AND category_id=$2 
-           AND EXTRACT(MONTH FROM date)=$3 
-           AND EXTRACT(YEAR FROM date)=$4`,
+           AND date >= make_date($4::int, $3::int, 1) AND date < make_date($4::int, $3::int, 1) + interval '1 month'`,
           [userId, budget.category_id, month, year]
         );
 
@@ -135,8 +133,7 @@ export const generateWithAI = async (req, res, next) => {
         `SELECT COALESCE(SUM(amount), 0) as total 
          FROM incomes 
          WHERE user_id=$1 
-         AND EXTRACT(MONTH FROM date)=$2 
-         AND EXTRACT(YEAR FROM date)=$3`,
+         AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month'`,
         [userId, month, year]
       );
       totalMonthlyLimit = parseFloat(incomeRows[0]?.total || 0);
@@ -843,7 +840,7 @@ export const frictionCheck = async (req, res, next) => {
     // 1. Get user income
     const { rows: incomeRows } = await pool.query(
       `SELECT COALESCE(SUM(amount), 0) as total FROM incomes
-       WHERE user_id=$1 AND EXTRACT(MONTH FROM date)=$2 AND EXTRACT(YEAR FROM date)=$3`,
+       WHERE user_id=$1 AND date >= make_date($3::int, $2::int, 1) AND date < make_date($3::int, $2::int, 1) + interval '1 month'`,
       [userId, month, year]
     );
     let monthlyIncome = parseFloat(incomeRows[0]?.total || 0);
@@ -864,7 +861,7 @@ export const frictionCheck = async (req, res, next) => {
     const { rows: spentRows } = await pool.query(
       `SELECT c.name as category_name, COALESCE(SUM(e.amount), 0) as total
        FROM expenses e JOIN categories c ON c.id = e.category_id
-       WHERE e.user_id = $1 AND EXTRACT(MONTH FROM e.date)=$2 AND EXTRACT(YEAR FROM e.date)=$3
+       WHERE e.user_id = $1 AND e.date >= make_date($3::int, $2::int, 1) AND e.date < make_date($3::int, $2::int, 1) + interval '1 month'
        GROUP BY c.name`,
       [userId, month, year]
     );

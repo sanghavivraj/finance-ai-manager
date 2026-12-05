@@ -66,7 +66,7 @@ export async function createExpense(userId, input) {
       );
       const { rows: spent } = await c.query(
         `SELECT COALESCE(SUM(amount),0) as total FROM expenses
-         WHERE user_id=$1 AND category_id=$2 AND EXTRACT(MONTH FROM date)=$3 AND EXTRACT(YEAR FROM date)=$4`,
+         WHERE user_id=$1 AND category_id=$2 AND date >= make_date($4::int, $3::int, 1) AND date < make_date($4::int, $3::int, 1) + interval '1 month'`,
         [userId, category_id, month, year]
       );
       const budget = b[0] ? parseFloat(b[0].amount) : 0;
